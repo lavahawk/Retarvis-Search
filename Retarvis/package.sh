@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Makes RetarvisSearch_<version>.zip in the folder given (default: the one above this repository).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BIN="EverythingToolbar.Launcher/bin/x64/Release/net8.0-windows10.0.17763.0"
+version=$(git describe --tags --match '[0-9]*' | sed 's/-\([0-9]*\)-g.*/-r\1/')
+out="$(cd "${1:-..}" && pwd)/RetarvisSearch_$version.zip"
+work=$(mktemp -d); mkdir "$work/RetarvisSearch"
+cp -r "$BIN/." "$work/RetarvisSearch/"
+find "$work" \( -name '*.pdb' -o -name '*.xml' \) -delete
+cp LICENSE "$work/RetarvisSearch/LICENSE.txt"
+cp -r EverythingToolbar/Retarvis/Assets/Fonts/licenses "$work/RetarvisSearch/font-licenses"
+rm -f "$out"
+(cd "$work" && powershell.exe -NoProfile -Command "Compress-Archive -Path RetarvisSearch -DestinationPath '$(cygpath -w "$out")'")
+rm -rf "$work"
+echo "$out"

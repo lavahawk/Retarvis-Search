@@ -4,6 +4,10 @@
     <!-- Upstream's pre-build step force-closes a running toolbar; copy the DLLs without doing that. -->
     <PreBuildEvent></PreBuildEvent>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Keeps the build machine's folders (and user name) out of the released files. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/src/</PathMap>
+  </PropertyGroup>
   <Target Name="RetarvisCopyEverythingDlls" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'EverythingToolbar.Launcher'">
     <Copy SourceFiles="$(SolutionDir)EverythingSDK\$(Platform)\$(Configuration)\Everything64.dll;$(SolutionDir)EverythingSDK3\$(Platform)\$(Configuration)\Everything3.dll"
           DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
