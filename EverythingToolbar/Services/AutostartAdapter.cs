@@ -8,7 +8,7 @@ namespace EverythingToolbar.Services
     public sealed class AutostartAdapter : IAutostart
     {
         private const string RegistryKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RegistryValueName = "EverythingToolbar";
+        private const string RegistryValueName = "RetarvisSearch";
 
         private static readonly ILogger Logger = ToolbarLogger.GetLogger<AutostartAdapter>();
 

@@ -72,7 +72,7 @@ namespace EverythingToolbar.App.Helpers
         {
             var logfile = new FileTarget("logfile")
             {
-                FileName = Path.Combine(Path.GetTempPath(), "EverythingToolbar.log"),
+                FileName = Path.Combine(Path.GetTempPath(), "RetarvisSearch.log"),
                 ArchiveEvery = FileArchivePeriod.Day,
                 ArchiveNumbering = ArchiveNumberingMode.Date,
                 MaxArchiveFiles = 3,

@@ -53,7 +53,7 @@ namespace EverythingToolbar.Launcher
                 }
             }
 
-            return Path.Combine(taskBarPath, "EverythingToolbar.lnk");
+            return Path.Combine(taskBarPath, "Retarvis Search.lnk");
         }
 
         public static void ChangeTaskbarPinIcon(string iconName, bool restartExplorer)

@@ -17,9 +17,9 @@ namespace EverythingToolbar.Launcher
 {
     internal static class Launcher
     {
-        private const string ToggleEventName = "EverythingToolbarToggleEvent";
-        private const string StartSetupAssistantEventName = "StartSetupAssistantEvent";
-        private const string MutexName = "EverythingToolbar.Launcher";
+        private const string ToggleEventName = "RetarvisSearchToggleEvent";
+        private const string StartSetupAssistantEventName = "RetarvisSearchSetupEvent";
+        private const string MutexName = "RetarvisSearch";
         private static TrayIcon? TrayIcon;
 
         private class LauncherWindow : Window

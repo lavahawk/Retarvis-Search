@@ -1,0 +1,199 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Media;
+using EverythingToolbar.Behaviors;
+using EverythingToolbar.Core.Data;
+
+namespace EverythingToolbar.Retarvis
+{
+    /// <summary>One result: its section's heading when it is the first, then icon, name, detail and time.</summary>
+    public sealed class RowView : StackPanel
+    {
+        private static readonly DependencyProperty IsPickedProperty = DependencyProperty.Register(
+            "IsPicked",
+            typeof(bool),
+            typeof(RowView),
+            new PropertyMetadata(false, (d, _) => ((RowView)d).Paint())
+        );
+
+        private readonly TextBlock _header = new() { Margin = new Thickness(12, 12, 12, 6), FontSize = 12.5 };
+        private readonly Border _card = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 0, 12, 0), Height = 42 };
+        private readonly Image _icon = new() { Width = 18, Height = 18 };
+        private readonly TextBlock _glyph = new()
+        {
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 15,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        private readonly TextBlock _name = new() { FontSize = 14.5, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _detail = new()
+        {
+            FontSize = 13.5,
+            Margin = new Thickness(12, 1, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        private readonly TextBlock _right = new() { FontSize = 12.5, Margin = new Thickness(16, 0, 0, 0) };
+
+        public RowView()
+        {
+            foreach (var t in new[] { _name, _detail, _right })
+                t.VerticalAlignment = VerticalAlignment.Center;
+            _header.FontWeight = FontWeights.SemiBold;
+            _header.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+            _glyph.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+            _name.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisText");
+            _detail.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+            _right.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+
+            var texts = new NameFirstPanel { Children = { _name, _detail } };
+            var icon = new Grid { Width = 18, Margin = new Thickness(0, 0, 12, 0), Children = { _icon, _glyph } };
+            var line = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(icon, Dock.Left);
+            DockPanel.SetDock(_right, Dock.Right);
+            line.Children.Add(icon);
+            line.Children.Add(_right);
+            line.Children.Add(texts);
+            _card.Child = line;
+            Children.Add(_header);
+            Children.Add(_card);
+
+            var item = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1);
+            SetBinding(IsPickedProperty, new Binding(nameof(ListViewItem.IsSelected)) { RelativeSource = item });
+            _card.Background = Brushes.Transparent;
+            _card.MouseEnter += (_, _) => Paint();
+            _card.MouseLeave += (_, _) => Paint();
+            DataContextChanged += (_, e) => Fill(e.NewValue as SearchResult);
+        }
+
+        /// <summary>Headings are part of the row they stand above, but not clickable as it.</summary>
+        public bool IsHeading(object source) => ReferenceEquals(source, _header);
+
+        private void Paint()
+        {
+            if ((bool)GetValue(IsPickedProperty))
+                _card.SetResourceReference(Border.BackgroundProperty, "RetarvisPicked");
+            else if (_card.IsMouseOver)
+                _card.SetResourceReference(Border.BackgroundProperty, "RetarvisHover");
+            else
+                _card.Background = Brushes.Transparent;
+        }
+
+        private void Fill(SearchResult? row)
+        {
+            if (row == null)
+            {
+                _header.Visibility = Visibility.Collapsed;
+                _name.Text = _detail.Text = _right.Text = _glyph.Text = "";
+                ResultIcon.SetResult(_icon, null);
+                _icon.Source = null;
+                return;
+            }
+
+            var info = RetarvisClient.InfoFor(row);
+            _header.Text = info.Header;
+            _header.Visibility = info.Header.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Write(_name, row.HighlightedFileName);
+            _glyph.Text =
+                info.Kind == RowKind.Ask ? "\uE8F2"
+                : info.Kind == RowKind.Chat ? "\uE8BD"
+                : row.FullPathAndFileName.StartsWith("ms-settings:", StringComparison.Ordinal) ? "\uE713"
+                : "";
+            _icon.Visibility = _glyph.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+            ResultIcon.SetResult(_icon, _glyph.Text.Length == 0 ? row : null);
+
+            if (info.Kind == RowKind.File)
+            {
+                _detail.Text = ShortPath(row.Path);
+                _right.Text = Ago(row);
+                _detail.ToolTip = row.Path;
+            }
+            else
+            {
+                Write(_detail, info.Detail);
+                _right.Text = info.Right;
+                _detail.ToolTip = null;
+            }
+        }
+
+        private static void Write(TextBlock block, string marked)
+        {
+            block.Inlines.Clear();
+            var parts = marked.Split('*');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].Length == 0)
+                    continue;
+                var run = new Run(parts[i]);
+                if (i % 2 == 1)
+                {
+                    run.FontWeight = FontWeights.SemiBold;
+                    run.SetResourceReference(TextElement.ForegroundProperty, "RetarvisAccent");
+                }
+
+                block.Inlines.Add(run);
+            }
+        }
+
+        /// <summary>The last two folders say where a file is; the whole path is in the tooltip.</summary>
+        public static string ShortPath(string path)
+        {
+            var parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length <= 3 ? path : "…\\" + parts[^2] + "\\" + parts[^1];
+        }
+
+        private static string Ago(SearchResult row)
+        {
+            var ticks = ((long)row.DateModified.dwHighDateTime << 32) | (uint)row.DateModified.dwLowDateTime;
+            if (ticks <= 0 || ticks > DateTime.MaxValue.ToFileTimeUtc())
+                return "";
+            return Ago(DateTime.FromFileTimeUtc(ticks), DateTime.UtcNow);
+        }
+
+        public static string Ago(DateTime then, DateTime now)
+        {
+            var s = (now - then).TotalSeconds;
+            return s < 60 ? "now"
+                : s < 3600 ? $"{(int)(s / 60)}m"
+                : s < 86400 ? $"{(int)(s / 3600)}h"
+                : s < 86400 * 30 ? $"{(int)(s / 86400)}d"
+                : then.ToLocalTime().ToString(then.Year == now.Year ? "MMM d" : "MMM yyyy");
+        }
+
+        /// <summary>The name takes what it needs and the detail gets the rest of the line.</summary>
+        private sealed class NameFirstPanel : Panel
+        {
+            protected override Size MeasureOverride(Size available)
+            {
+                double left = available.Width,
+                    width = 0,
+                    height = 0;
+                foreach (UIElement child in InternalChildren)
+                {
+                    child.Measure(new Size(Math.Max(0, left), available.Height));
+                    left -= child.DesiredSize.Width;
+                    width += child.DesiredSize.Width;
+                    height = Math.Max(height, child.DesiredSize.Height);
+                }
+
+                return new Size(double.IsInfinity(available.Width) ? width : Math.Min(width, available.Width), height);
+            }
+
+            protected override Size ArrangeOverride(Size final)
+            {
+                double x = 0;
+                foreach (UIElement child in InternalChildren)
+                {
+                    var w = Math.Min(child.DesiredSize.Width, Math.Max(0, final.Width - x));
+                    child.Arrange(new Rect(x, 0, w, final.Height));
+                    x += w;
+                }
+
+                return final;
+            }
+        }
+    }
+}

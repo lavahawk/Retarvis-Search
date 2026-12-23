@@ -9,7 +9,7 @@ namespace EverythingToolbar.App.Helpers
         {
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "EverythingToolbar"
+                "Retarvis Search"
             );
         }
     }

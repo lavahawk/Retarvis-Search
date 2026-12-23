@@ -42,6 +42,9 @@
     <Using Include="EverythingToolbar.Platform.Search" />
   </ItemGroup>
   <ItemGroup>
+    <Resource Include="Retarvis\Assets\*.png;Retarvis\Assets\*.ttf" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="Images\AboutBannerBackground.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Resource>

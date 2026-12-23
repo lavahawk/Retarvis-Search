@@ -242,6 +242,7 @@ namespace EverythingToolbar.Services
             AddAccentColor(registration, root, systemTheme);
 
             AddSearchWindowBackground(registration, root, systemTheme, profile);
+            Retarvis.Look.Apply(registration.AddedDictionaries, root);
         }
 
         private static void AddWpfUiBase(Registration registration, FrameworkElement root, Theme theme)

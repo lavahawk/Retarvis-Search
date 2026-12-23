@@ -1,0 +1,369 @@
+using System;
+using System.ComponentModel;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shell;
+using CommunityToolkit.Mvvm.DependencyInjection;
+using EverythingToolbar.Controls;
+using EverythingToolbar.Converters;
+using EverythingToolbar.Core.Data;
+
+namespace EverythingToolbar.Retarvis
+{
+    /// <summary>
+    /// Turns upstream's search window into design E: a rounded card in the middle of the screen, the orb and the
+    /// search text on top, the results below, as tall as they need. It rearranges upstream's own controls, so what
+    /// they gain in an update is gained here.
+    /// </summary>
+    internal sealed class Shell
+    {
+        private const double Shadow = 28;
+        private const string Prompt = "Search or ask";
+
+        private static Shell? _shown;
+
+        private readonly SearchWindow _window;
+        private readonly SearchSession _session = Ioc.Default.GetRequiredService<SearchSession>();
+        private readonly SearchState _state = Ioc.Default.GetRequiredService<SearchState>();
+        private readonly ISettings _settings = Ioc.Default.GetRequiredService<ISettings>();
+        private readonly Grid _content;
+        private readonly Grid _results;
+        private readonly TextBox _box;
+        private readonly ListView _list;
+        private readonly FrameworkElement _filters;
+        private readonly ChatView _chat;
+        private readonly TextBlock _hint = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+        private string _termBeforeChat = "";
+
+        /// <summary>Our rows take the place of upstream's standard template; its other views can still be chosen.</summary>
+        public static bool UsesOurRows => Ioc.Default.GetRequiredService<ISettings>().ItemTemplate == "Normal";
+
+        // Class handlers run before upstream's own, which would take Esc and Enter first.
+        static Shell() =>
+            EventManager.RegisterClassHandler(
+                typeof(SearchWindow),
+                UIElement.PreviewKeyDownEvent,
+                new KeyEventHandler((_, e) => _shown?.OnKey(e))
+            );
+
+        public static void Attach(SearchWindow window, Grid content, Grid results) =>
+            _shown = new Shell(window, content, results);
+
+        private Shell(SearchWindow window, Grid content, Grid results)
+        {
+            _window = window;
+            _content = content;
+            _results = results;
+            _box = window.SearchBox.TextBox;
+            _list = window.SearchResultsView.SearchResultsListView;
+            _filters = (FrameworkElement)window.FilterSelector.Parent;
+            _chat = new ChatView(CloseChat, id => Finish(RetarvisLink.OpenChatAsync(id)));
+
+            Look.MatchLightOrDark();
+            MakeCard();
+            MakeHeader();
+            MakeResults();
+
+            _window.PreviewMouseLeftButtonUp += OnClick;
+            _window.Showing += (_, _) => OnShowing();
+            _window.Hidden += (_, _) => CloseChat();
+            _session.PropertyChanged += OnSessionChanged;
+            _settings.PropertyChanged += OnSettingsChanged;
+        }
+
+        private void MakeCard()
+        {
+            _window.WindowStyle = WindowStyle.None;
+            _window.AllowsTransparency = true;
+            _window.IsAcrylicEnabled = false;
+            _window.ShowAccentBorder = false;
+            _window.SetResourceReference(Control.FontFamilyProperty, "RetarvisFont");
+            TextOptions.SetTextFormattingMode(_window, TextFormattingMode.Ideal);
+            WindowChrome.SetWindowChrome(
+                _window,
+                new WindowChrome
+                {
+                    GlassFrameThickness = new Thickness(0),
+                    CaptionHeight = 0,
+                    CornerRadius = new CornerRadius(0),
+                    ResizeBorderThickness = new Thickness(Shadow + 3),
+                }
+            );
+
+            var upstream = (Border)_window.Content;
+            _window.Content = null;
+            upstream.Margin = new Thickness(0, 0, 0, 12);
+
+            // The shadow is a card of its own underneath: an effect on the content would redraw it with every key.
+            var shadow = new Border
+            {
+                CornerRadius = new CornerRadius(26),
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 26,
+                    ShadowDepth = 6,
+                    Direction = 270,
+                    Opacity = 0.32,
+                },
+            };
+            shadow.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(26),
+                BorderThickness = new Thickness(1),
+                Child = upstream,
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
+            card.SetResourceReference(Border.BorderBrushProperty, "RetarvisLine");
+            _window.Content = new Grid
+            {
+                Margin = new Thickness(Shadow),
+                VerticalAlignment = VerticalAlignment.Top,
+                Children = { shadow, card },
+            };
+        }
+
+        private void MakeHeader()
+        {
+            _window.SearchBox.Height = 44;
+            _box.FontSize = 20;
+            _box.Tag = Prompt;
+            // Upstream greys the text whenever the box isn't focused.
+            _box.SetResourceReference(Control.ForegroundProperty, "RetarvisText");
+
+            var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom };
+            line.SetResourceReference(Border.BackgroundProperty, "RetarvisLine");
+            var orb = new Orb
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(20, 2, 0, 0),
+            };
+
+            _hint.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+            var mic = new Button { Content = "\uE720", ToolTip = "Talk to Retarvis", Margin = new Thickness(10, 0, 0, 0) };
+            mic.SetResourceReference(FrameworkElement.StyleProperty, "RetarvisIconButton");
+            mic.Click += (_, _) => Finish(RetarvisLink.ListenAsync());
+            var right = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 20, 0),
+                Children = { _hint, mic },
+            };
+
+            var header = new Grid { Children = { line, orb, right } };
+            header.SetResourceReference(Grid.RowProperty, "SearchBoxGridRow");
+            // Gone with the search box, when that sits in the taskbar instead.
+            header.SetBinding(
+                UIElement.VisibilityProperty,
+                new Binding(nameof(UIElement.Visibility)) { Source = _window.SearchBox }
+            );
+            _content.Children.Insert(0, header);
+        }
+
+        private void MakeResults()
+        {
+            _results.Margin = new Thickness(0, 2, 0, 0);
+            _chat.SetResourceReference(Grid.RowProperty, "SearchResultsViewGridRow");
+            _content.Children.Add(_chat);
+            UseRows();
+            foreach (UIElement part in ((Grid)_filters).Children)
+                part.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            foreach (UIElement part in ((StackPanel)_window.FilterSelector.Content).Children)
+                part.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            var menu = (ContextMenu)_window.SearchResultsView.Resources["ListViewItemContextMenu"];
+            var ask = new MenuItem { Header = "Ask Retarvis about this", Icon = "\uE8F2" };
+            ask.Click += (_, _) =>
+            {
+                if (_session.SelectedResult is { } row && !RetarvisClient.IsPseudo(row.FullPathAndFileName))
+                    Finish(RetarvisLink.AttachAsync(row.FullPathAndFileName));
+            };
+            menu.Items.Insert(1, ask);
+            menu.Opened += (_, _) =>
+                ask.Visibility = RetarvisLink.CanAsk ? Visibility.Visible : Visibility.Collapsed;
+            // The menu is about files.
+            _list.ContextMenuOpening += (_, e) =>
+                e.Handled |= _session.SelectedResult is { } row && RetarvisClient.IsPseudo(row.FullPathAndFileName);
+        }
+
+        private void UseRows()
+        {
+            if (UsesOurRows)
+                _list.ItemTemplate = (DataTemplate)_window.FindResource("RetarvisRow");
+            else
+                _list.SetBinding(
+                    ItemsControl.ItemTemplateProperty,
+                    new Binding(nameof(ISettings.ItemTemplate))
+                    {
+                        Source = _settings,
+                        Converter = new ItemTemplateConverter(),
+                    }
+                );
+            Look.Highlight(UsesOurRows);
+        }
+
+        private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ISettings.ItemTemplate))
+                UseRows();
+        }
+
+        private void OnShowing()
+        {
+            AppCatalog.Refresh();
+            _ = Refresh();
+            var card = (UIElement)_window.Content;
+            if (!SystemParameters.ClientAreaAnimation)
+                return;
+            var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+            var time = TimeSpan.FromMilliseconds(180);
+            var slide = new TranslateTransform();
+            card.RenderTransform = slide;
+            card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, time) { EasingFunction = ease });
+            slide.BeginAnimation(
+                TranslateTransform.YProperty,
+                new DoubleAnimation(10, 0, time) { EasingFunction = ease }
+            );
+        }
+
+        // The list was filled when the window last closed: ask again for what may have changed since.
+        private async Task Refresh()
+        {
+            await RetarvisLink.CheckAsync(force: true);
+            if (_window.IsVisible && _state.SearchTerm.Length == 0)
+                _session.Start();
+        }
+
+        private bool ChatShows => _chat.Visibility == Visibility.Visible;
+
+        private void OnKey(KeyEventArgs e)
+        {
+            if (ChatShows)
+            {
+                switch (e.Key)
+                {
+                    case Key.Escape:
+                        CloseChat();
+                        break;
+                    case Key.Enter when _box.Text.Trim().Length > 0:
+                        Finish(RetarvisLink.SayAsync(_box.Text.Trim(), _chat.Id));
+                        break;
+                    case Key.Enter:
+                        Finish(RetarvisLink.OpenChatAsync(_chat.Id));
+                        break;
+                    case Key.Up
+                    or Key.Down
+                    or Key.PageUp
+                    or Key.PageDown:
+                        _chat.Scroll(e.Key);
+                        break;
+                    case Key.Tab:
+                        break;
+                    default:
+                        return;
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && OpenChat(_session.SelectedResult))
+                e.Handled = true;
+        }
+
+        private void OnClick(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject source || Above<RowView>(source) is not { } view)
+                return;
+            if (view.IsHeading(source) || OpenChat(view.DataContext as SearchResult))
+                e.Handled = true;
+        }
+
+        private static T? Above<T>(DependencyObject? from)
+            where T : DependencyObject
+        {
+            while (from != null && from is not T)
+                from = from is Visual ? VisualTreeHelper.GetParent(from) : LogicalTreeHelper.GetParent(from);
+            return from as T;
+        }
+
+        private bool OpenChat(SearchResult? row)
+        {
+            if (row == null || RetarvisClient.InfoFor(row) is not { Kind: RowKind.Chat } info)
+                return false;
+            _termBeforeChat = _state.SearchTerm;
+            _results.Visibility = _filters.Visibility = Visibility.Collapsed;
+            _chat.Show(info.Id, info.Text);
+            _box.Tag = "Reply";
+            _box.Text = "";
+            _box.Focus();
+            ShowHint();
+            return true;
+        }
+
+        private void CloseChat()
+        {
+            if (!ChatShows)
+                return;
+            _chat.Visibility = Visibility.Collapsed;
+            _results.Visibility = _filters.Visibility = Visibility.Visible;
+            _box.Tag = Prompt;
+            _box.Text = _termBeforeChat;
+            _box.CaretIndex = _box.Text.Length;
+            _box.Focus();
+            ShowHint();
+        }
+
+        private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(SearchSession.SelectedResult))
+                ShowHint();
+        }
+
+        private void ShowHint()
+        {
+            var row = _session.SelectedResult;
+            _hint.Text =
+                ChatShows ? "Enter to send"
+                : row == null ? ""
+                : RetarvisClient.InfoFor(row).Kind switch
+                {
+                    RowKind.Ask => "Enter to ask",
+                    RowKind.Chat => "Enter to read",
+                    _ => "Enter to open",
+                };
+        }
+
+        private void Finish(Task<bool> sending)
+        {
+            CloseChat();
+            Ioc.Default.GetRequiredService<SearchWindowController>().Hide();
+            Report(sending);
+        }
+
+        /// <summary>Says so when Retarvis didn't take it; otherwise Retarvis's own window shows the rest.</summary>
+        public static async void Report(Task<bool> sending)
+        {
+            if (await sending)
+                return;
+            await FluentMessageBox
+                .CreateError("Retarvis is closed or still answering. Try again in a moment.", "Not sent")
+                .ShowDialogAsync();
+        }
+
+        /// <summary>Middle of the screen, above centre, in physical pixels.</summary>
+        public static System.Drawing.Point Place(System.Drawing.Rectangle area, int width, double pixelsPerDip) =>
+            new(
+                area.Left + (area.Width - width) / 2,
+                area.Top + Math.Max(0, (int)(area.Height * 0.14 - Shadow * pixelsPerDip))
+            );
+    }
+}

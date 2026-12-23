@@ -81,6 +81,9 @@ namespace EverythingToolbar.Behaviors
                 ? CalculatePositionFromTaskbar(screen, taskbar)
                 : CalculatePositionFromTarget(placementTargetRect, screen, taskbar);
 
+            if (useCursor)
+                position = Retarvis.Shell.Place(screen.WorkingArea, GetTargetWindowSize().Width, _pixelsPerDip);
+
             var size = GetTargetWindowSizeDip();
 
             AssociatedObject.AnimateShow(

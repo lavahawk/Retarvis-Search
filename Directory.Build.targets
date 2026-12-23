@@ -1,0 +1,18 @@
+<Project>
+  <!-- Retarvis fork. Upstream has no file with this name, so nothing here can conflict with its updates. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'EverythingToolbar.Launcher'">
+    <!-- Upstream's pre-build step force-closes a running toolbar; copy the DLLs without doing that. -->
+    <PreBuildEvent></PreBuildEvent>
+  </PropertyGroup>
+  <Target Name="RetarvisCopyEverythingDlls" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'EverythingToolbar.Launcher'">
+    <Copy SourceFiles="$(SolutionDir)EverythingSDK\$(Platform)\$(Configuration)\Everything64.dll;$(SolutionDir)EverythingSDK3\$(Platform)\$(Configuration)\Everything3.dll"
+          DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- Build machines without the .NET Framework SDK (no tlbimp): use ready-made interop files. -->
+  <ItemGroup Condition="'$(RetarvisInterop)' != '' And '@(COMReference)' != ''">
+    <COMReference Remove="@(COMReference)" />
+    <Reference Include="$(RetarvisInterop)\Interop.IWshRuntimeLibrary.dll;$(RetarvisInterop)\Interop.Shell32.dll">
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+</Project>

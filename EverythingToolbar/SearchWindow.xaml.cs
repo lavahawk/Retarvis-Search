@@ -51,6 +51,7 @@ namespace EverythingToolbar
             _controller = controller;
             _settings = settings;
             InitializeComponent();
+            Retarvis.Shell.Attach(this, ContentGrid, ResultsGrid);
             PreviewPane.Width = Math.Max(MinPreviewPaneWidth, _settings.PreviewPaneWidth);
 
             _animator = new SearchWindowAnimator(

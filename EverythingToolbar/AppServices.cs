@@ -20,6 +20,7 @@ namespace EverythingToolbar
 
             var services = new ServiceCollection();
             services.AddSettings().AddPlatformAdapters().AddSearchEngine().AddShellServices().AddViewModels();
+            Retarvis.Hooks.AddRetarvis(services);
 
             var provider = services.BuildServiceProvider();
             Ioc.Default.ConfigureServices(provider);
