@@ -8,6 +8,8 @@ out="$(cd "${1:-..}" && pwd)/RetarvisSearch_$version.zip"
 work=$(mktemp -d); mkdir "$work/RetarvisSearch"
 cp -r "$BIN/." "$work/RetarvisSearch/"
 find "$work" \( -name '*.pdb' -o -name '*.xml' \) -delete
+# The native DLLs name the folder they were built in; blank the user name, keeping the length.
+perl -pi -e 'BEGIN { binmode STDIN; binmode STDOUT } s/(\\Users\\)([^\\\0]+)/$1 . ("x" x length $2)/ge' "$work"/RetarvisSearch/Everything*[34].dll
 cp LICENSE "$work/RetarvisSearch/LICENSE.txt"
 cp -r EverythingToolbar/Retarvis/Assets/Fonts/licenses "$work/RetarvisSearch/font-licenses"
 rm -f "$out"
