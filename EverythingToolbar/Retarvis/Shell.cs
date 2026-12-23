@@ -75,6 +75,7 @@ namespace EverythingToolbar.Retarvis
             _window.Hidden += (_, _) => CloseChat();
             _session.PropertyChanged += OnSessionChanged;
             _settings.PropertyChanged += OnSettingsChanged;
+            Look.Changed += Redraw;
         }
 
         private void MakeCard()
@@ -103,7 +104,6 @@ namespace EverythingToolbar.Retarvis
             // The shadow is a card of its own underneath: an effect on the content would redraw it with every key.
             var shadow = new Border
             {
-                CornerRadius = new CornerRadius(26),
                 Effect = new DropShadowEffect
                 {
                     BlurRadius = 26,
@@ -115,11 +115,12 @@ namespace EverythingToolbar.Retarvis
             shadow.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
             var card = new Border
             {
-                CornerRadius = new CornerRadius(26),
                 BorderThickness = new Thickness(1),
                 Child = upstream,
             };
             card.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
+            card.SetResourceReference(Border.CornerRadiusProperty, "RetarvisCardRadius");
+            shadow.SetResourceReference(Border.CornerRadiusProperty, "RetarvisCardRadius");
             card.SetResourceReference(Border.BorderBrushProperty, "RetarvisLine");
             _window.Content = new Grid
             {
@@ -158,7 +159,14 @@ namespace EverythingToolbar.Retarvis
                 Children = { _hint, mic },
             };
 
-            var header = new Grid { Children = { line, orb, right } };
+            var pattern = new Border
+            {
+                OpacityMask = new LinearGradientBrush(Colors.Black, Colors.Transparent, 90),
+            };
+            pattern.SetResourceReference(Border.BackgroundProperty, "RetarvisPattern");
+            pattern.SetResourceReference(FrameworkElement.MarginProperty, "RetarvisPatternMargin");
+
+            var header = new Grid { Children = { pattern, line, orb, right } };
             header.SetResourceReference(Grid.RowProperty, "SearchBoxGridRow");
             // Gone with the search box, when that sits in the taskbar instead.
             header.SetBinding(
@@ -176,8 +184,12 @@ namespace EverythingToolbar.Retarvis
             UseRows();
             foreach (UIElement part in ((Grid)_filters).Children)
                 part.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            foreach (UIElement part in ((StackPanel)_window.FilterSelector.Content).Children)
-                part.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            foreach (FrameworkElement part in ((StackPanel)_window.FilterSelector.Content).Children)
+            {
+                part.VerticalAlignment = VerticalAlignment.Center;
+                if (part is ComboBox)
+                    part.Margin = new Thickness(0, 4, 0, 0); // its text sits high in its box
+            }
 
             var menu = (ContextMenu)_window.SearchResultsView.Resources["ListViewItemContextMenu"];
             var ask = new MenuItem { Header = "Ask Retarvis about this", Icon = "\uE8F2" };
@@ -208,6 +220,16 @@ namespace EverythingToolbar.Retarvis
                     }
                 );
             Look.Highlight(UsesOurRows);
+        }
+
+        // Labels in capitals and the picked row's shape are set when a row is made.
+        private void Redraw()
+        {
+            _list.Items.Refresh();
+            System.Windows.Data.CollectionViewSource.GetDefaultView(
+                Ioc.Default.GetRequiredService<App.Services.FilterProvider>().VisibleFilters
+            ).Refresh();
+            _window.FilterSelector.SelectedFilter = _state.Filter;
         }
 
         private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)

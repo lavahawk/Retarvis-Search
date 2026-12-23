@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -53,11 +54,13 @@ namespace EverythingToolbar.Retarvis
 
         private void Load()
         {
+            var theirs = Read(Look.OrbFile);
             var name = Look.Light ? "orb-light" : "orb-dark";
             var sheet = new FormatConvertedBitmap(
-                new BitmapImage(
-                    new Uri($"pack://application:,,,/EverythingToolbar;component/Retarvis/Assets/{name}.png")
-                ),
+                theirs
+                    ?? new BitmapImage(
+                        new Uri($"pack://application:,,,/EverythingToolbar;component/Retarvis/Assets/{name}.png")
+                    ),
                 PixelFormats.Bgra32,
                 null,
                 0
@@ -66,7 +69,8 @@ namespace EverythingToolbar.Retarvis
                 height = sheet.PixelHeight;
             var pixels = new byte[width * height * 4];
             sheet.CopyPixels(pixels, width * 4, 0);
-            Tint(pixels, Look.Accent, Look.Light);
+            if (theirs == null)
+                Tint(pixels, Look.Accent, Look.Light);
             var tinted = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
             tinted.Freeze();
 
@@ -79,6 +83,26 @@ namespace EverythingToolbar.Retarvis
             }
 
             Source = _frames[_at];
+        }
+
+        /// <summary>The frames Retarvis drew for its theme, or null when there are none to use.</summary>
+        private static BitmapImage? Read(string file)
+        {
+            if (!File.Exists(file))
+                return null;
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad; // Retarvis replaces the file
+                image.UriSource = new Uri(file);
+                image.EndInit();
+                return image.PixelWidth == Columns * Frame && image.PixelHeight == Count / Columns * Frame ? image : null;
+            }
+            catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         /// <summary>The two rendered orbs are Emerald's and Magnetic Ink's; other themes get theirs recoloured.</summary>

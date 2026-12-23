@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
@@ -42,7 +42,7 @@
     <Using Include="EverythingToolbar.Platform.Search" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Retarvis\Assets\*.png;Retarvis\Assets\*.ttf" />
+    <Resource Include="Retarvis\Assets\*.png;Retarvis\Assets\Fonts\*.ttf" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\AboutBannerBackground.png">

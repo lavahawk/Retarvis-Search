@@ -4,7 +4,7 @@ A fork of [EverythingToolbar](https://github.com/srwi/EverythingToolbar) (MIT) t
 files and Retarvis chats in one window, and can ask Retarvis. It is a program of its own: it runs without Retarvis,
 beside a normal EverythingToolbar, with its own settings (`%APPDATA%\Retarvis Search`).
 
-Shortcut: Win+Alt+F (Settings > Shortcut).
+Shortcut: Alt+Space (Settings > Shortcut).
 
 ## How it stays updatable
 
@@ -33,4 +33,4 @@ everything back and says which files are in the way. `Retarvis/update.sh --build
 `RetarvisLink.cs` sends JSON over the local pipe `RetarvisIPC`; the other end is `retarvis/search_link.py` in
 Retarvis. Set `RETARVIS_PIPE` to try it against another pipe.
 
-Geist font: SIL Open Font License, `EverythingToolbar/Retarvis/Assets/OFL.txt`.
+Fonts: SIL Open Font License, texts in `EverythingToolbar/Retarvis/Assets/Fonts/licenses`.

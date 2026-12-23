@@ -20,7 +20,8 @@ namespace EverythingToolbar.Retarvis
         );
 
         private readonly TextBlock _header = new() { Margin = new Thickness(12, 12, 12, 6), FontSize = 12.5 };
-        private readonly Border _card = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 0, 12, 0), Height = 42 };
+        private readonly Border _card = new() { Padding = new Thickness(11, 0, 11, 0), BorderThickness = new Thickness(1), Height = 42 };
+        private readonly Border _bar = new() { Width = 3, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly Image _icon = new() { Width = 18, Height = 18 };
         private readonly TextBlock _glyph = new()
         {
@@ -59,13 +60,16 @@ namespace EverythingToolbar.Retarvis
             line.Children.Add(texts);
             _card.Child = line;
             Children.Add(_header);
-            Children.Add(_card);
+            _card.SetResourceReference(Border.CornerRadiusProperty, "ListViewItemCornerRadius");
+            _bar.SetResourceReference(Border.BackgroundProperty, "RetarvisAccent");
+            Children.Add(new Grid { Children = { _card, _bar } });
 
             var item = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1);
             SetBinding(IsPickedProperty, new Binding(nameof(ListViewItem.IsSelected)) { RelativeSource = item });
             _card.Background = Brushes.Transparent;
             _card.MouseEnter += (_, _) => Paint();
             _card.MouseLeave += (_, _) => Paint();
+            Paint();
             DataContextChanged += (_, e) => Fill(e.NewValue as SearchResult);
         }
 
@@ -74,7 +78,13 @@ namespace EverythingToolbar.Retarvis
 
         private void Paint()
         {
-            if ((bool)GetValue(IsPickedProperty))
+            var picked = (bool)GetValue(IsPickedProperty);
+            _bar.Visibility = picked && Look.Picked == "bar" ? Visibility.Visible : Visibility.Hidden;
+            if (picked && Look.Picked == "outline")
+                _card.SetResourceReference(Border.BorderBrushProperty, "RetarvisAccent");
+            else
+                _card.BorderBrush = Brushes.Transparent;
+            if (picked && Look.Picked != "outline")
                 _card.SetResourceReference(Border.BackgroundProperty, "RetarvisPicked");
             else if (_card.IsMouseOver)
                 _card.SetResourceReference(Border.BackgroundProperty, "RetarvisHover");
@@ -94,7 +104,7 @@ namespace EverythingToolbar.Retarvis
             }
 
             var info = RetarvisClient.InfoFor(row);
-            _header.Text = info.Header;
+            _header.Text = Caps.Of(info.Header);
             _header.Visibility = info.Header.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Write(_name, row.HighlightedFileName);
             _glyph.Text =

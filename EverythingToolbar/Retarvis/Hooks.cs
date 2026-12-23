@@ -46,8 +46,8 @@ namespace EverythingToolbar.Retarvis
                     "MaxTabItems=6",
                     "SortBy=6",
                     "IsSortDescending=true",
-                    "ShortcutModifiers=9",
-                    "ShortcutKey=49",
+                    "ShortcutModifiers=1",
+                    "ShortcutKey=18",
                 ]
             );
         }

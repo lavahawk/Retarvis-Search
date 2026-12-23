@@ -15,14 +15,10 @@
   <Thickness x:Key="SearchBoxMargin">136 36 170 36</Thickness>
   <Thickness x:Key="TabBarMargin">18 10 18 0</Thickness>
   <Thickness x:Key="ListViewItemMargin">14 0 8 0</Thickness>
-  <CornerRadius x:Key="ListViewItemCornerRadius">10</CornerRadius>
-  <CornerRadius x:Key="TabBarButtonCornerRadius">8</CornerRadius>
   <CornerRadius x:Key="TextBoxCornerRadius">0</CornerRadius>
   <sys:Double x:Key="TextBoxCornerRadiusRatio">0</sys:Double>
   <sys:Double x:Key="TextBoxMaxHeight">44</sys:Double>
   <Thickness x:Key="TextBoxBorderActiveThickness">0</Thickness>
-
-  <FontFamily x:Key="RetarvisFont">pack://application:,,,/EverythingToolbar;component/Retarvis/Assets/#Geist, Segoe UI</FontFamily>
 
   <Style x:Key="SearchBoxIconStyle" TargetType="{x:Type Control}">
     <Setter Property="Visibility" Value="Collapsed" />
@@ -43,13 +39,13 @@
             Margin="0 0 2 0"
             Padding="12 0"
             Background="Transparent"
-            CornerRadius="15">
+            CornerRadius="{DynamicResource RetarvisPillRadius}">
             <TextBlock
               x:Name="Label"
               VerticalAlignment="Center"
               FontSize="13"
               Foreground="{DynamicResource RetarvisMuted}"
-              Text="{Binding Name}" />
+              Text="{Binding Name, Converter={x:Static r:Caps.Converter}}" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
@@ -128,7 +124,7 @@
           <Border
             x:Name="Back"
             Background="Transparent"
-            CornerRadius="17">
+            CornerRadius="{DynamicResource RetarvisPillRadius}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <ControlTemplate.Triggers>
