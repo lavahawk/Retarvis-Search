@@ -51,6 +51,13 @@ Name: "{userdesktop}\{#Name}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 [Registry]
 ; The same entry the app's own "Start with Windows" setting writes.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#RunValue}"; ValueData: """{app}\{#Exe}"""; Flags: uninsdeletevalue; Tasks: startup
+#ifndef Test
+; "Search with Retarvis" in Explorer, which the app writes itself.
+Root: HKCU; Subkey: "Software\Classes\*\shell\RetarvisSearch"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\RetarvisSearch"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\RetarvisSearch"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\RetarvisSearch"; Flags: dontcreatekey uninsdeletekey
+#endif
 
 #ifndef Test
 [Run]

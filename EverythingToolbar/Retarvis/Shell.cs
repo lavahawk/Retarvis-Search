@@ -516,6 +516,17 @@ namespace EverythingToolbar.Retarvis
             Report(sending);
         }
 
+        /// <summary>Opens the window with this in the search box, or puts it there when the window is open.</summary>
+        public static void Open(string text)
+        {
+            Ioc.Default.GetRequiredService<SearchWindowController>().ShowStandalone();
+            if (_shown is not { } shell)
+                return;
+            shell.CloseChat();
+            shell._box.Text = text;
+            shell._box.CaretIndex = text.Length;
+        }
+
         /// <summary>Says so when Retarvis didn't take it; otherwise Retarvis's own window shows the rest.</summary>
         public static async void Report(Task<bool> sending)
         {

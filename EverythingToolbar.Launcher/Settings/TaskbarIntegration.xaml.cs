@@ -21,6 +21,12 @@ namespace EverythingToolbar.Launcher.Settings
 
         public ISettings Settings => _settings;
 
+        public bool IsOnRightClick
+        {
+            get => Retarvis.RightClick.IsOn;
+            set => Retarvis.RightClick.IsOn = value;
+        }
+
         [ObservableProperty]
         private bool _isTaskbarIconPinned;
 

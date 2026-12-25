@@ -31,6 +31,7 @@ these small edits, the only places an update can conflict:
 | `EverythingToolbar.Launcher/EverythingToolbar.Launcher.csproj`, `Settings/TaskbarIntegration.xaml` | the program's name |
 | `EverythingToolbar.App/Services/FilterProvider.cs` | `Named` brings back several remembered filters |
 | `Launcher`, `TrayIcon` | a left click on the tray icon opens and closes the window |
+| `Launcher`, `Settings/TaskbarIntegration` | `--search <what>` from Explorer's menu; the switch for "Search with Retarvis" |
 | `ConfigPaths` (also `RETARVIS_SEARCH_DATA`, another settings folder), `ToolbarLogger`, `SearchHistory`, `Launcher`, `TrayIcon`, `Utils`, `AutostartAdapter` | names of settings, log, startup entry |
 
 To take the newest EverythingToolbar release, in Git Bash:
@@ -39,6 +40,14 @@ To take the newest EverythingToolbar release, in Git Bash:
 
 It merges the release, builds, runs `check.ps1` and restarts the app. On a conflict or a failed build it puts
 everything back and says which files are in the way. `Retarvis/update.sh --build` only builds and restarts.
+
+## Search with Retarvis on right-click
+
+`RightClick.cs` writes the entry for files, folders and drives into Explorer's menu each time the app starts.
+`MenuRow.cs` puts the same row under other programs' right-click menus, which can't be added to from outside: Windows
+says when a menu opens, a click on the row closes it, copies the selected text and puts the clipboard back. Programs
+that draw their menus inside their own page (Discord, web apps) have none; Alt+R in Retarvis works there.
+The switch is in Settings, under the taskbar page.
 
 ## Talking to Retarvis
 

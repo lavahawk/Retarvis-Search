@@ -19,6 +19,7 @@ namespace EverythingToolbar.Retarvis
             AppCatalog.Refresh();
             Service.Start();
             _ = System.Threading.Tasks.Task.Run(Engine.EnsureRunning);
+            _ = System.Threading.Tasks.Task.Run(RightClick.Apply);
             return services
                 .AddSingleton<DefaultFilterProvider>(sp => WithOurs(
                     new DefaultFilterProvider(sp.GetRequiredService<IFilterNames>(), sp.GetRequiredService<ISettings>())

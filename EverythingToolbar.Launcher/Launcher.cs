@@ -274,8 +274,12 @@ namespace EverythingToolbar.Launcher
         {
             using (new Mutex(false, MutexName, out var createdNew))
             {
+                // "Search with Retarvis" in Explorer's menu
+                var clicked = args.Length == 2 && args[0] == "--search" ? args[1] : null;
                 if (createdNew)
                 {
+                    if (clicked != null)
+                        Task.Run(() => Retarvis.Service.Show(clicked, 30000));
                     AppServices.Initialize();
 
                     // Apply saved UI language
@@ -297,6 +301,10 @@ namespace EverythingToolbar.Launcher
                         () => Ioc.Default.GetRequiredService<SearchWindowController>().TogglePopupAtCursor()
                     );
                     app.Run(new LauncherWindow(trayIcon));
+                }
+                else if (clicked != null)
+                {
+                    Retarvis.Service.Show(clicked, 5000);
                 }
                 else
                 {

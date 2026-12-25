@@ -59,6 +59,9 @@ namespace EverythingToolbar.Retarvis
             }
         }
 
+        /// <summary>The same colours for a small window of our own.</summary>
+        public static void Dress(FrameworkElement root) => root.Resources.MergedDictionaries.Add(Colors);
+
         public static void MatchLightOrDark()
         {
             // Menus, scroll bars and the settings window are upstream's; keep them on the same side.

@@ -15,7 +15,8 @@ namespace EverythingToolbar.Retarvis
     /// <summary>
     /// The other direction of the link: Retarvis finds and opens things here for the user, over a pipe only this
     /// user's programs can reach.
-    /// find {text, limit} -> rows; open {what} -> opens a path from an earlier find, or the app of that name.
+    /// find {text, limit} -> rows; open {what} -> opens a path from an earlier find, or the app of that name;
+    /// show {text} -> the window with it in the search box, also for "Search with Retarvis" in Explorer.
     /// </summary>
     public static class Service
     {
@@ -117,10 +118,39 @@ namespace EverythingToolbar.Retarvis
                     return await FindAsync(text, Math.Clamp((int?)asked!["limit"] ?? 10, 1, 40), cancel);
                 case "open" when text.Length > 0:
                     return await OpenAsync(text, cancel);
+                case "show":
+                    RightClick.Open(text);
+                    return new JsonObject { ["ok"] = true };
                 default:
                     return Error("bad request");
             }
         }
+
+        /// <summary>From a second start of this program: hands what was clicked to the one that runs.</summary>
+        public static bool Show(string clicked, int waitMs)
+        {
+            _ = AllowSetForegroundWindow(-1); // the click was here, the window is the other's
+            for (var end = Environment.TickCount64 + waitMs; ; Thread.Sleep(100))
+            {
+                try
+                {
+                    using var pipe = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut);
+                    pipe.Connect(300);
+                    pipe.ReadMode = PipeTransmissionMode.Message;
+                    pipe.Write(JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["action"] = "show", ["text"] = clicked }));
+                    var reply = new byte[256];
+                    return pipe.Read(reply, 0, reply.Length) > 0;
+                }
+                catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
+                {
+                    if (Environment.TickCount64 > end)
+                        return false;
+                }
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int process);
 
         private static async Task<JsonObject> FindAsync(string text, int limit, CancellationToken cancel)
         {

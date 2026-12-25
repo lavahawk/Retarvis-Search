@@ -194,6 +194,19 @@
           FontTypography="BodyStrong"
           Text="{x:Static properties:Resources.SettingsOther}" />
         <Border
+          Margin="0 0 0 8"
+          Padding="16"
+          Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
+          BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
+          BorderThickness="1"
+          CornerRadius="8">
+          <controls:SettingItem Title="&quot;Search with Retarvis&quot; on right-click" HelpText="In Explorer and beside other programs' menus">
+            <controls:SettingItem.SettingContent>
+              <ui:ToggleSwitch IsChecked="{Binding IsOnRightClick, Mode=TwoWay}" />
+            </controls:SettingItem.SettingContent>
+          </controls:SettingItem>
+        </Border>
+        <Border
           Padding="16"
           Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
           BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"

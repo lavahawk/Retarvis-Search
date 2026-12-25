@@ -37,6 +37,20 @@ Same "file type alone" $c::NamedSo("wine_data.csv", "cs") $false
 Same "file name" $c::NamedSo("cs notes.csv", "cs") $true
 Same "file with its type" $c::NamedSo("report.pdf", "report.pdf") $true
 
+# "Search with Retarvis" on right-click
+$m = [EverythingToolbar.Retarvis.RightClick]
+Same "clicked folder" $m::Term($env:SystemRoot) "`"$env:SystemRoot\`" "
+Same "clicked drive" $m::Term("$($env:SystemDrive)`"") "`"$env:SystemDrive\`" "
+Same "clicked file" $m::Term("$env:SystemRoot\explorer.exe") "explorer"
+Same "selected text" $m::Term("  two`r`n  lines ") "two lines"
+Same "selected a lot" $m::Term("word " * 100).Length 199
+$row = $c.Assembly.GetType("EverythingToolbar.Retarvis.MenuRow")
+function At($l, $t, $r, $b, $x, $y, $sure) { $row.GetMethod("IsMenuAt").Invoke($null, @($l, $t, $r, $b, $x, $y, $sure)) }
+Same "menu at the mouse" (At 439 418 684 703 434 420 $false) $true
+Same "menu opened upwards" (At 439 100 684 418 434 420 $false) $true
+Same "panel elsewhere" (At 439 418 684 703 900 100 $true) $false
+Same "tooltip" (At 439 418 684 440 434 420 $false) $false
+
 # A Steam of two libraries, one on another drive, one that isn't there.
 $steam = Join-Path ([IO.Path]::GetTempPath()) "retarvis-check-steam"; Remove-Item $steam -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$steam\steamapps", "$steam\other\steamapps" | Out-Null
