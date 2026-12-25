@@ -123,12 +123,16 @@ namespace EverythingToolbar.Retarvis
                     ? (Cut(drawn, theirs), theirs.Seconds)
                     : (Cut(Own(light, accent), own), own.Seconds)
             );
-            if (load != _load)
-                return;
-            _frames = frames;
-            _seconds = seconds;
-            _shown = -1;
-            Show((int)(_at * _frames.Count));
+            // Before the app's message loop runs, the wait above ends on another thread.
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (load != _load)
+                    return;
+                _frames = frames;
+                _seconds = seconds;
+                _shown = -1;
+                Show((int)(_at * _frames.Count));
+            });
         }
 
         private static List<ImageSource> Cut(BitmapSource sheet, Sheet s)
