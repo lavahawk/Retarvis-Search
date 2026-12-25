@@ -25,6 +25,7 @@ these small edits, the only places an update can conflict:
 | `EverythingToolbar/AppServices.cs` | `Hooks.AddRetarvis` puts our search and opener in front |
 | `EverythingToolbar/SearchWindow.xaml.cs` | `Shell.Attach` rearranges the window |
 | `EverythingToolbar/Services/ThemeService.cs` | `Look.Apply` adds our colours |
+| `EverythingToolbar/Controls/SearchWindowAnimator.cs` | the window leaves an empty picture behind when it closes |
 | `EverythingToolbar/Behaviors/SearchWindowPlacement.cs` | `Shell.Place` centres the window |
 | `EverythingToolbar/EverythingToolbar.csproj` | our images and fonts |
 | `EverythingToolbar.Launcher/EverythingToolbar.Launcher.csproj`, `Settings/TaskbarIntegration.xaml` | the program's name |

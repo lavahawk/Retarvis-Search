@@ -30,6 +30,7 @@ $ioc.GetService([EverythingToolbar.Services.SearchWindowController]).SetIconMode
 $w.WindowStartupLocation = 'Manual'; $w.Left = -30000; $w.Top = -30000; $w.Width = 856; $w.Height = 696
 $w.ShowActivated = $false; $w.ShowInTaskbar = $false; $w.Topmost = $false
 [Windows.Window].GetMethod('Show').Invoke($w, @())
+$w.Content.Opacity = 1   # it waits for its opening, which isn't played here
 & $frame 2500
 $n = 0
 foreach ($shot in $Shots -split ' ;; ') {

@@ -8,7 +8,6 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shell;
 using CommunityToolkit.Mvvm.DependencyInjection;
@@ -78,14 +77,9 @@ namespace EverythingToolbar.Retarvis
 
             _window.PreviewMouseLeftButtonUp += OnClick;
             _window.Showing += (_, _) => OnShowing();
-            _window.Hidden += (_, _) =>
-            {
-                CloseChat();
-                StopAppearing();
-                Cloak(true); // for the next time
-            };
+            _window.Hidden += (_, _) => CloseChat();
             _window.SourceInitialized += (_, _) => Cloak(true);
-            _window.Hiding += (_, _) => _bar.IsOpen = false;
+            _window.Hiding += (_, _) => Disappear();
             _session.PropertyChanged += OnSessionChanged;
             _settings.PropertyChanged += OnSettingsChanged;
             Look.Changed += Redraw;
@@ -138,6 +132,7 @@ namespace EverythingToolbar.Retarvis
             _window.Content = new Grid
             {
                 Margin = new Thickness(Shadow),
+                Opacity = 0,
                 VerticalAlignment = VerticalAlignment.Top,
                 Children = { shadow, card },
             };
@@ -248,45 +243,85 @@ namespace EverythingToolbar.Retarvis
         private void OnShowing()
         {
             AppCatalog.Refresh();
-            _ = Refresh();
             Appear();
         }
 
-        // Windows keeps the last picture of a see-through window and shows it the moment the window is back, before
-        // there is a new one: whole, then gone, then fading in. So it stays cloaked until its first new picture is there.
+        // The card grows the last few percent into place while it fades in: most of the way in the first frames, then
+        // it settles. Windows shows a see-through window's last picture until there is a new one, so the card leaves an
+        // empty one behind when it closes, and the window stays cloaked for the first frame.
         private void Appear()
         {
-            var card = (UIElement)_window.Content;
+            const double grow = 200;
+            const double fade = 110;
+            var card = (FrameworkElement)_window.Content;
             var moves = SystemParameters.ClientAreaAnimation;
-            var slide = new TranslateTransform(0, moves ? 10 : 0);
-            card.RenderTransform = slide;
-            card.BeginAnimation(UIElement.OpacityProperty, null);
-            card.Opacity = moves ? 0 : 1;
-            // Drawn once and then only moved and faded, shadow and all.
-            card.CacheMode = moves ? new BitmapCache(VisualTreeHelper.GetDpi(_window).DpiScaleX) : null;
+            var scale = new ScaleTransform();
+            var slide = new TranslateTransform();
+            card.RenderTransformOrigin = new Point(0.5, 0.3);
+            card.RenderTransform = new TransformGroup { Children = { scale, slide } };
 
             StopAppearing();
+            var at = 0.0;
+            var last = TimeSpan.Zero;
             var frames = 0;
-            _appearing = (_, _) =>
+            _appearing = (_, e) =>
             {
-                if (++frames < 3)
+                var now = ((RenderingEventArgs)e).RenderingTime;
+                if (now == last)
+                    return;
+                var first = last == TimeSpan.Zero;
+                // A slow frame, as the first one is, makes it longer instead of skipping its start.
+                at = moves ? at + (first ? 16 : Math.Min((now - last).TotalMilliseconds, 20)) : grow;
+                last = now;
+                var rest = Math.Pow(1 - Math.Min(at / grow, 1), 4);
+                scale.ScaleX = scale.ScaleY = 1 - 0.035 * rest;
+                slide.Y = 6 * rest;
+                card.Opacity = Math.Min(at / fade, 1);
+                if (++frames == 2)
+                {
+                    Cloak(false);
+                    // Asked for before the window could be seen; make sure it has the keyboard.
+                    if (_window.ShowActivated && !_window.IsActive)
+                        NativeMethods.ForciblySetForegroundWindow(new WindowInteropHelper(_window).Handle);
+                }
+
+                if (at < grow || frames < 2)
                     return;
                 StopAppearing();
-                Cloak(false);
-                // Asked for before the window could be seen; make sure it has the keyboard.
-                if (_window.ShowActivated && !_window.IsActive)
-                    NativeMethods.ForciblySetForegroundWindow(new WindowInteropHelper(_window).Handle);
-                card.Opacity = 1;
-                if (!moves)
-                    return;
-                var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
-                var time = TimeSpan.FromMilliseconds(180);
-                var fade = new DoubleAnimation(0, 1, time) { EasingFunction = ease };
-                fade.Completed += (_, _) => card.CacheMode = null;
-                card.BeginAnimation(UIElement.OpacityProperty, fade);
-                slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, time) { EasingFunction = ease });
+                _ = Refresh(); // not before: filling the list would hold up the frames
             };
             CompositionTarget.Rendering += _appearing;
+        }
+
+        /// <summary>Finishes closing when the empty picture has been shown; until then the window is only cloaked.</summary>
+        public static void OnceEmpty(Action hide)
+        {
+            if (_shown == null)
+                return;
+            var frames = 0;
+            var last = TimeSpan.Zero;
+            _shown.StopAppearing();
+            _shown._appearing = (_, e) =>
+            {
+                var now = ((RenderingEventArgs)e).RenderingTime;
+                if (now == last || ++frames < 4)
+                {
+                    last = now;
+                    return;
+                }
+
+                _shown.StopAppearing(); // opening it again before this does the same
+                hide();
+            };
+            CompositionTarget.Rendering += _shown._appearing;
+        }
+
+        private void Disappear()
+        {
+            _bar.IsOpen = false;
+            StopAppearing();
+            Cloak(true);
+            ((UIElement)_window.Content).Opacity = 0;
         }
 
         private void StopAppearing()

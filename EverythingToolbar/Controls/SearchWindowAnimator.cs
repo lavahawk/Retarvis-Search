@@ -186,7 +186,7 @@ namespace EverythingToolbar.Controls
         {
             if (_animationsDisabled())
             {
-                _window.Dispatcher.BeginInvoke(_onHideCompleted);
+                Retarvis.Shell.OnceEmpty(_onHideCompleted);
                 return;
             }
 
@@ -212,7 +212,7 @@ namespace EverythingToolbar.Controls
         {
             if (_animationsDisabled())
             {
-                _window.Dispatcher.BeginInvoke(_onHideCompleted);
+                Retarvis.Shell.OnceEmpty(_onHideCompleted);
                 return;
             }
 
