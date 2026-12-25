@@ -1,10 +1,12 @@
 using System;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -42,6 +44,7 @@ namespace EverythingToolbar.Retarvis
         private readonly TextBlock _hint = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         private string _termBeforeChat = "";
         private RowInfo? _hinted;
+        private EventHandler? _appearing;
 
         /// <summary>Our rows take the place of upstream's standard template; its other views can still be chosen.</summary>
         public static bool UsesOurRows => Ioc.Default.GetRequiredService<ISettings>().ItemTemplate == "Normal";
@@ -75,7 +78,13 @@ namespace EverythingToolbar.Retarvis
 
             _window.PreviewMouseLeftButtonUp += OnClick;
             _window.Showing += (_, _) => OnShowing();
-            _window.Hidden += (_, _) => CloseChat();
+            _window.Hidden += (_, _) =>
+            {
+                CloseChat();
+                StopAppearing();
+                Cloak(true); // for the next time
+            };
+            _window.SourceInitialized += (_, _) => Cloak(true);
             _window.Hiding += (_, _) => _bar.IsOpen = false;
             _session.PropertyChanged += OnSessionChanged;
             _settings.PropertyChanged += OnSettingsChanged;
@@ -240,19 +249,61 @@ namespace EverythingToolbar.Retarvis
         {
             AppCatalog.Refresh();
             _ = Refresh();
-            var card = (UIElement)_window.Content;
-            if (!SystemParameters.ClientAreaAnimation)
-                return;
-            var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
-            var time = TimeSpan.FromMilliseconds(180);
-            var slide = new TranslateTransform();
-            card.RenderTransform = slide;
-            card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, time) { EasingFunction = ease });
-            slide.BeginAnimation(
-                TranslateTransform.YProperty,
-                new DoubleAnimation(10, 0, time) { EasingFunction = ease }
-            );
+            Appear();
         }
+
+        // Windows keeps the last picture of a see-through window and shows it the moment the window is back, before
+        // there is a new one: whole, then gone, then fading in. So it stays cloaked until its first new picture is there.
+        private void Appear()
+        {
+            var card = (UIElement)_window.Content;
+            var moves = SystemParameters.ClientAreaAnimation;
+            var slide = new TranslateTransform(0, moves ? 10 : 0);
+            card.RenderTransform = slide;
+            card.BeginAnimation(UIElement.OpacityProperty, null);
+            card.Opacity = moves ? 0 : 1;
+            // Drawn once and then only moved and faded, shadow and all.
+            card.CacheMode = moves ? new BitmapCache(VisualTreeHelper.GetDpi(_window).DpiScaleX) : null;
+
+            StopAppearing();
+            var frames = 0;
+            _appearing = (_, _) =>
+            {
+                if (++frames < 3)
+                    return;
+                StopAppearing();
+                Cloak(false);
+                // Asked for before the window could be seen; make sure it has the keyboard.
+                if (_window.ShowActivated && !_window.IsActive)
+                    NativeMethods.ForciblySetForegroundWindow(new WindowInteropHelper(_window).Handle);
+                card.Opacity = 1;
+                if (!moves)
+                    return;
+                var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+                var time = TimeSpan.FromMilliseconds(180);
+                var fade = new DoubleAnimation(0, 1, time) { EasingFunction = ease };
+                fade.Completed += (_, _) => card.CacheMode = null;
+                card.BeginAnimation(UIElement.OpacityProperty, fade);
+                slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, time) { EasingFunction = ease });
+            };
+            CompositionTarget.Rendering += _appearing;
+        }
+
+        private void StopAppearing()
+        {
+            CompositionTarget.Rendering -= _appearing;
+            _appearing = null;
+        }
+
+        /// <summary>A cloaked window is there for Windows and takes keys, but isn't on the screen.</summary>
+        private void Cloak(bool on)
+        {
+            var value = on ? 1 : 0;
+            _ = DwmSetWindowAttribute(new WindowInteropHelper(_window).Handle, 13, ref value, sizeof(int));
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         // The list was filled when the window last closed: ask again for what may have changed since.
         private async Task Refresh()
