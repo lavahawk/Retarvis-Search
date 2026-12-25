@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.DependencyInjection;
-using EverythingToolbar.Core.Platform;
 
 namespace EverythingToolbar.Retarvis
 {
@@ -31,6 +30,9 @@ namespace EverythingToolbar.Retarvis
 
         /// <summary>Frames of the theme's orb, drawn by Retarvis; empty for the ones that come with this app.</summary>
         public static string OrbFile { get; private set; } = "";
+
+        /// <summary>How those frames are laid out.</summary>
+        public static Orb.Sheet OrbSheet { get; private set; }
         public static event Action? Changed;
 
         private static string ThemeFile => Path.Combine(ConfigPaths.GetConfigDirectory(), "theme.json");
@@ -184,6 +186,13 @@ namespace EverythingToolbar.Retarvis
             Caps = t["caps"] is JsonValue c && c.TryGetValue(out bool caps) && caps;
             Picked = Text(t, "hover", "fill");
             OrbFile = Text(t, "orb", "");
+            var frames = t["orb_frames"] as JsonObject ?? new JsonObject();
+            OrbSheet = new Orb.Sheet(
+                (int)Number(frames, "cols", 5),
+                (int)Number(frames, "rows", 4),
+                (int)Number(frames, "size", 176),
+                Math.Max(1, Number(frames, "seconds", 1.7))
+            );
 
             // E is drawn with Magnetic Ink's corners: 16 for panels gives its 26.
             var card = Math.Clamp(Number(t, "radius", 16) * 1.625, 0, 32);

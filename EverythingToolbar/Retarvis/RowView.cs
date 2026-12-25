@@ -38,10 +38,14 @@ namespace EverythingToolbar.Retarvis
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         private readonly TextBlock _right = new() { FontSize = 12.5, Margin = new Thickness(16, 0, 0, 0) };
+        private readonly Grid _row;
+        private readonly TextBlock _loading = new() { Text = "Looking it up\u2026", FontSize = 14.5 };
+        private ShelfView? _shelf;
+        private RowInfo? _info;
 
         public RowView()
         {
-            foreach (var t in new[] { _name, _detail, _right })
+            foreach (var t in new[] { _name, _detail, _right, _loading })
                 t.VerticalAlignment = VerticalAlignment.Center;
             _header.FontWeight = FontWeights.SemiBold;
             _header.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
@@ -50,7 +54,7 @@ namespace EverythingToolbar.Retarvis
             _detail.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
             _right.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
 
-            var texts = new NameFirstPanel { Children = { _name, _detail } };
+            var texts = new NameFirstPanel { Children = { _name, _loading, _detail } };
             var icon = new Grid { Width = 18, Margin = new Thickness(0, 0, 12, 0), Children = { _icon, _glyph } };
             var line = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(icon, Dock.Left);
@@ -62,7 +66,9 @@ namespace EverythingToolbar.Retarvis
             Children.Add(_header);
             _card.SetResourceReference(Border.CornerRadiusProperty, "ListViewItemCornerRadius");
             _bar.SetResourceReference(Border.BackgroundProperty, "RetarvisAccent");
-            Children.Add(new Grid { Children = { _card, _bar } });
+            _loading.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisMuted");
+            _loading.Visibility = Visibility.Collapsed;
+            Children.Add(_row = new Grid { Children = { _card, _bar } });
 
             var item = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1);
             SetBinding(IsPickedProperty, new Binding(nameof(ListViewItem.IsSelected)) { RelativeSource = item });
@@ -79,6 +85,7 @@ namespace EverythingToolbar.Retarvis
         private void Paint()
         {
             var picked = (bool)GetValue(IsPickedProperty);
+            _shelf?.Paint(picked);
             _bar.Visibility = picked && Look.Picked == "bar" ? Visibility.Visible : Visibility.Hidden;
             if (picked && Look.Picked == "outline")
                 _card.SetResourceReference(Border.BorderBrushProperty, "RetarvisAccent");
@@ -92,8 +99,33 @@ namespace EverythingToolbar.Retarvis
                 _card.Background = Brushes.Transparent;
         }
 
+        /// <summary>The game under the mouse becomes the shelf's picked one. True when the click may open it.</summary>
+        public bool PickAt(DependencyObject source) =>
+            _info?.Kind != RowKind.Shelf || _shelf is { } shelf && shelf.PickAt(source);
+
+        private void OnChanged() => Dispatcher.BeginInvoke(() =>
+        {
+            if (_info?.Kind == RowKind.Shelf)
+                Paint();
+            else
+                Fill(DataContext as SearchResult);
+        });
+
         private void Fill(SearchResult? row)
         {
+            if (_info != null)
+                _info.Changed -= OnChanged;
+            _info = null;
+            _shelf?.Clear();
+            if (_shelf != null)
+                _shelf.Visibility = Visibility.Collapsed;
+            _row.Visibility = Visibility.Visible;
+            _loading.Visibility = Visibility.Collapsed;
+            _name.TextWrapping = TextWrapping.NoWrap;
+            _name.FontSize = 14.5;
+            _name.FontWeight = FontWeights.Normal;
+            _card.Height = 42;
+            _card.MinHeight = 0;
             if (row == null)
             {
                 _header.Visibility = Visibility.Collapsed;
@@ -106,8 +138,48 @@ namespace EverythingToolbar.Retarvis
             var info = RetarvisClient.InfoFor(row);
             _header.Text = Caps.Of(info.Header);
             _header.Visibility = info.Header.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (info.Kind is RowKind.Answer or RowKind.Shelf)
+            {
+                _info = info;
+                info.Changed += OnChanged;
+            }
+
+            if (info.Kind == RowKind.Shelf)
+            {
+                if (_shelf == null)
+                    Children.Add(_shelf = new ShelfView());
+                _shelf.Visibility = Visibility.Visible;
+                _row.Visibility = Visibility.Collapsed;
+                ResultIcon.SetResult(_icon, null);
+                _shelf.Fill(info);
+                Paint();
+                return;
+            }
+
+            if (info.Kind == RowKind.Answer)
+            {
+                if (info.Gone)
+                    _header.Visibility = _row.Visibility = Visibility.Collapsed;
+                _loading.Visibility = info.Answered ? Visibility.Collapsed : Visibility.Visible;
+                _name.Text = info.Text;
+                _name.TextWrapping = TextWrapping.Wrap;
+                _name.FontSize = info.Text.Length > 40 ? 15.5 : 19;
+                _name.FontWeight = FontWeights.SemiBold;
+                _detail.Text = "";
+                _right.Text = info.Source;
+                _glyph.Text = "\uE946";
+                _icon.Visibility = Visibility.Hidden;
+                ResultIcon.SetResult(_icon, null);
+                _card.Height = double.NaN;
+                _card.MinHeight = 50;
+                _name.Margin = new Thickness(0, 9, 0, 9);
+                return;
+            }
+
+            _name.Margin = new Thickness(0);
             Write(_name, row.HighlightedFileName);
             _glyph.Text =
+                info.Kind == RowKind.Filter ? (row.FullPathAndFileName.EndsWith(':') ? "\uEDA2" : "\uE71C") :
                 info.Kind == RowKind.Ask ? "\uE8F2"
                 : info.Kind == RowKind.Chat ? "\uE8BD"
                 : row.FullPathAndFileName.StartsWith("ms-settings:", StringComparison.Ordinal) ? "\uE713"

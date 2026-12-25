@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -18,6 +19,9 @@ namespace EverythingToolbar.Retarvis
         App,
         Ask,
         Chat,
+        Answer,
+        Shelf,
+        Filter,
     }
 
     /// <summary>What a row shows besides its file: the heading above it, a quieter second text, and the right end.</summary>
@@ -28,7 +32,35 @@ namespace EverythingToolbar.Retarvis
         public string Detail { get; init; } = "";
         public string Right { get; init; } = "";
         public string Id { get; init; } = "";
-        public string Text { get; init; } = "";
+        public string Text { get; set; } = "";
+
+        /// <summary>The games on a shelf, and the one picked.</summary>
+        public IReadOnlyList<AppEntry> Games { get; init; } = [];
+        public int At { get; private set; }
+
+        /// <summary>What an answer is to, and whether it has come. One that isn't coming hides its row.</summary>
+        public string Question { get; init; } = "";
+        public bool Answered { get; set; }
+        public bool Gone { get; private set; }
+        public string Source { get; set; } = "";
+
+        /// <summary>Raised when the row should be drawn again.</summary>
+        public event Action? Changed;
+
+        public void Pick(int at)
+        {
+            At = Math.Clamp(at, 0, Math.Max(0, Games.Count - 1));
+            Changed?.Invoke();
+        }
+
+        public void Answer(string said, string source)
+        {
+            Text = said;
+            Source = source;
+            Answered = said.Length > 0;
+            Gone = !Answered;
+            Changed?.Invoke();
+        }
     }
 
     /// <summary>
@@ -42,18 +74,23 @@ namespace EverythingToolbar.Retarvis
         public const string AskPath = @"retarvis:ask\Ask Retarvis";
         private const int PageSize = 256; // SearchSession's
         private const string ChatPath = @"retarvis:chat\";
+        private const int ShelfFrom = 3; // fewer games are ordinary rows
+        public const int ShelfSize = 8;
 
-        private const string DocumentTypes =
+        public const string DocumentTypes =
             "ext:doc;docx;docm;pdf;xls;xlsx;xlsm;csv;ppt;pptx;odt;ods;odp;rtf;txt;md;one;epub;pages;tex";
         private const string NotDocuments =
-            @"!\AppData\ !\node_modules\ !\site-packages\ !\.git\ !\.venv\ !\$Recycle.Bin\ !:\Windows\ !:\ProgramData\ !"":\Program Files""";
+            @"!\AppData\ !\node_modules\ !\obj\ !\bin\ !\site-packages\ !\.git\ !\.venv\ !\$Recycle.Bin\ !:\Windows\ !:\ProgramData\ !"":\Program Files""";
 
         private static readonly ConditionalWeakTable<SearchResult, RowInfo> Info = new();
         private static readonly ConcurrentDictionary<string, SearchResult> ByPath = new();
         private static readonly RowInfo PlainFile = new();
 
         private readonly object _lock = new();
-        private readonly List<(SearchQuery Query, IList<SearchResult> Rows, bool OursOnly)> _recent = [];
+        private readonly List<Recent> _recent = [];
+
+        /// <summary>Our rows for a query, and Everything's first page when it was read with the count.</summary>
+        private sealed record Recent(SearchQuery Query, IList<SearchResult> Rows, bool OursOnly, IList<SearchResult>? First);
 
         public static RowInfo InfoFor(SearchResult row) => Info.TryGetValue(row, out var info) ? info : PlainFile;
 
@@ -61,39 +98,46 @@ namespace EverythingToolbar.Retarvis
 
         public async Task<int> QueryCountAsync(SearchQuery query, int pageSize, CancellationToken cancel)
         {
-            var (text, filter) = Asked();
+            var (asked, filter) = Asked();
+            query = Plain(query);
             if (!IsOurs(filter))
                 return await files.QueryCountAsync(query, pageSize, cancel);
 
-            var oursOnly = filter.Length > 0 || text.Length == 0;
-            var chats = ChatsAsync(text, filter);
-            var documents =
-                oursOnly || query.UseRegex || text.Length < 2
-                    ? []
-                    : await DocumentsAsync(query, cancel);
+            var text = asked.Text;
+            var oursOnly = OursOnly(asked, filter);
+            var everything = !oursOnly && asked.Query.Length == 0;
+            var chats = oursOnly || everything ? ChatsAsync(text, filter) : Task.FromResult(new List<Chat>());
+            var opened = everything ? Task.Run(() => Opened(text), cancel) : Task.FromResult(new List<SearchResult>());
+            var named =
+                oursOnly || query.UseRegex || text.Length < 2 ? []
+                : everything ? await NamedAsync(query, text, cancel)
+                : await BestAsync(query, asked, cancel);
             if (cancel.IsCancellationRequested)
                 return 0;
             var count = oursOnly ? 0 : await files.QueryCountAsync(query, pageSize, cancel);
-            var found = await chats;
+            // Everything keeps only its last list, so its first page is taken before anything else can ask.
+            IList<SearchResult>? first = count == 0 ? [] : files.TryReadCachedFirstPage(query, out var page) ? page : null;
+            var found = new Found(await chats, await opened, named, count);
             if (cancel.IsCancellationRequested)
                 return 0;
 
-            var rows = Build(text, filter, found, documents, count);
-            Remember(query, rows, oursOnly);
+            var rows = Build(asked, filter, found);
+            Remember(new Recent(query, rows, oursOnly, first == null ? null : Headed(first, 0)));
             return rows.Count + count;
         }
 
         public int QueryCountSync(SearchQuery query, int pageSize, CancellationToken cancel)
         {
             // Used only while the scroll bar is dragged: no waiting for Retarvis here.
-            var (text, filter) = Asked();
+            var (asked, filter) = Asked();
+            query = Plain(query);
             if (!IsOurs(filter))
                 return files.QueryCountSync(query, pageSize, cancel);
 
-            var oursOnly = filter.Length > 0 || text.Length == 0;
+            var oursOnly = OursOnly(asked, filter);
             var count = oursOnly ? 0 : files.QueryCountSync(query, pageSize, cancel);
-            var rows = Build(text, filter, [], [], count);
-            Remember(query, rows, oursOnly);
+            var rows = Build(asked, filter, new Found([], [], [], count));
+            Remember(new Recent(query, rows, oursOnly, count == 0 ? [] : null));
             return rows.Count + count;
         }
 
@@ -104,12 +148,15 @@ namespace EverythingToolbar.Retarvis
             CancellationToken cancel
         )
         {
-            if (Recall(query) is not var (rows, oursOnly))
+            query = Plain(query);
+            if (Recall(query) is not { Rows: var rows, OursOnly: var oursOnly, First: var first })
                 return await files.QueryRangeAsync(query, startIndex, pageSize, cancel);
 
             var page = rows.Skip(startIndex).Take(pageSize).ToList();
             var from = Math.Max(0, startIndex - rows.Count);
-            if (!oursOnly && page.Count < pageSize)
+            if (first is { Count: 0 } || (startIndex == 0 && first != null))
+                page.AddRange(first.Take(pageSize - page.Count));
+            else if (!oursOnly && page.Count < pageSize)
                 page.AddRange(Headed(await files.QueryRangeAsync(query, from, pageSize - page.Count, cancel), from));
             return page;
         }
@@ -121,7 +168,8 @@ namespace EverythingToolbar.Retarvis
             CancellationToken cancel
         )
         {
-            if (Recall(query) is not var (rows, oursOnly))
+            query = Plain(query);
+            if (Recall(query) is not { Rows: var rows, OursOnly: var oursOnly })
                 return files.QueryRangeSync(query, startIndex, pageSize, cancel);
 
             var page = rows.Skip(startIndex).Take(pageSize).ToList();
@@ -133,23 +181,29 @@ namespace EverythingToolbar.Retarvis
 
         public bool TryReadCachedFirstPage(SearchQuery query, out IList<SearchResult> results)
         {
-            if (Recall(query) is not var (rows, oursOnly))
+            query = Plain(query);
+            if (Recall(query) is not { Rows: var rows, OursOnly: var oursOnly, First: var first })
                 return files.TryReadCachedFirstPage(query, out results);
 
-            if (oursOnly)
+            if (oursOnly || first is { Count: 0 })
             {
                 results = rows;
                 return true;
             }
 
-            if (!files.TryReadCachedFirstPage(query, out var first))
+            if (first == null)
             {
-                results = [];
-                return false;
+                if (!files.TryReadCachedFirstPage(query, out first))
+                {
+                    results = [];
+                    return false;
+                }
+
+                first = Headed(first, 0);
             }
 
             // Ours push the last few of Everything's page onto the next, where they are asked for again by position.
-            results = rows.Concat(Headed(first, 0)).Take(PageSize).ToList();
+            results = rows.Concat(first).Take(PageSize).ToList();
             return true;
         }
 
@@ -169,16 +223,47 @@ namespace EverythingToolbar.Retarvis
         public static bool IsPseudo(string path) =>
             path.StartsWith("retarvis:", StringComparison.Ordinal)
             || path.StartsWith("ms-settings:", StringComparison.Ordinal)
+            || path.StartsWith(Games.SteamPrefix, StringComparison.Ordinal)
+            || path.StartsWith(Games.EpicPrefix, StringComparison.Ordinal)
             || path.StartsWith(AppCatalog.AppPrefix, StringComparison.Ordinal);
 
         private static bool IsOurs(string filter) => filter is "" or AppsFilter or ChatsFilter;
 
         // The query carries Everything's own syntax; what the user typed is in the search state.
-        private static (string Text, string Filter) Asked()
+        private static (Narrow Asked, string Filter) Asked()
         {
             var state = Ioc.Default.GetRequiredService<SearchState>();
-            return (state.SearchTerm.Trim(), state.Filter.Search);
+            var asked = Narrow.Read(state.SearchTerm);
+            var filter = asked.List switch
+            {
+                "/chat" => ChatsFilter,
+                "/app" or "/game" => AppsFilter,
+                _ => state.Filter.Search,
+            };
+            return (asked, filter);
         }
+
+        private static bool OursOnly(Narrow asked, string filter) =>
+            filter.Length > 0 || asked.Typing != null || (asked.Text.Length == 0 && asked.Query.Length == 0);
+
+        /// <summary>The query with typed filters in Everything's words.</summary>
+        private static SearchQuery Plain(SearchQuery query)
+        {
+            var typed = Ioc.Default.GetRequiredService<SearchState>().SearchTerm;
+            if (query.UseRegex || typed.Length == 0 || Narrow.Read(typed) is not { Query.Length: > 0 } asked)
+                return query;
+            var at = query.SearchText.LastIndexOf(typed, StringComparison.Ordinal);
+            return at < 0
+                ? query // already changed, or a macro is in it
+                : query with { SearchText = query.SearchText[..at] + asked.Query + " " + asked.Text + query.SearchText[(at + typed.Length)..] };
+        }
+
+        private sealed record Found(
+            List<Chat> Chats,
+            List<SearchResult> Opened,
+            IReadOnlyList<SearchResult> Named,
+            int Files
+        );
 
         private static async Task<List<Chat>> ChatsAsync(string text, string filter)
         {
@@ -189,26 +274,60 @@ namespace EverythingToolbar.Retarvis
                 filter == ChatsFilter ? 50
                 : text.Length == 0 ? 6
                 : 3;
-            return await RetarvisLink.ChatsAsync(text, limit, 700).ConfigureAwait(false);
+            // They take about 20 ms; a busy Retarvis doesn't hold up the files.
+            return await RetarvisLink.ChatsAsync(text, limit, text.Length == 0 ? 700 : 300).ConfigureAwait(false);
         }
 
-        private async Task<IList<SearchResult>> DocumentsAsync(SearchQuery query, CancellationToken cancel)
+        // ── Folders and documents ─────────────────────────────────────────────
+
+        private const int NamedMax = 1000;
+        private sealed record LastNamed(string Text, DateTime At, bool All, List<SearchResult> Rows);
+
+        private volatile LastNamed _named = new("", default, false, []); // swapped whole: Retarvis asks beside the window
+
+        /// <summary>Folders and documents by that name, away from the system's and programs' own, newest first.</summary>
+        private async Task<IReadOnlyList<SearchResult>> NamedAsync(SearchQuery query, string text, CancellationToken cancel)
         {
-            var documents = query with
+            // Typing on only narrows a list that was whole: no need to ask again.
+            var last = _named;
+            var plain = !query.MatchCase && !query.MatchPath && !query.MatchWholeWord && IsPlain(text);
+            if (
+                plain
+                && last.All
+                && IsPlain(last.Text)
+                && text.StartsWith(last.Text, StringComparison.OrdinalIgnoreCase)
+                && DateTime.UtcNow - last.At < TimeSpan.FromSeconds(20)
+            )
             {
-                SearchText = $"{DocumentTypes} {NotDocuments} {query.SearchText}",
-                SortBy = SortBy.DateModified,
-                SortDescending = true,
+                var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return last
+                    .Rows.Where(r => words.All(w => r.FileName.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+            }
+
+            // The name first: Everything tries the parts in order. Sorting by date there costs more than all the
+            // rest, so that is left to us unless there are too many.
+            var named = query with
+            {
+                SearchText = $"<{query.SearchText}> <folder:|{DocumentTypes}> {NotDocuments}",
+                SortBy = SortBy.Name,
+                SortDescending = false,
             };
             try
             {
-                // Copies of one file in many folders would fill the section: keep the newest of each name.
-                return await files.QueryCountAsync(documents, 40, cancel) == 0
-                    ? []
-                    : (await files.QueryRangeAsync(documents, 0, 40, cancel))
-                        .DistinctBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
-                        .Take(5)
-                        .ToList();
+                var count = await files.QueryCountAsync(named, NamedMax, cancel);
+                if (count > NamedMax)
+                {
+                    named = named with { SortBy = SortBy.DateModified, SortDescending = true };
+                    await files.QueryCountAsync(named, NamedMax, cancel);
+                }
+
+                var rows = count == 0 ? [] : (await files.QueryRangeAsync(named, 0, NamedMax, cancel))
+                    .OrderByDescending(Changed)
+                    .ToList();
+                if (!cancel.IsCancellationRequested)
+                    _named = new LastNamed(plain ? text : "", DateTime.UtcNow, plain && count <= NamedMax, rows);
+                return rows;
             }
             catch (OperationCanceledException)
             {
@@ -216,14 +335,90 @@ namespace EverythingToolbar.Retarvis
             }
         }
 
-        private static List<SearchResult> Build(
-            string text,
-            string filter,
-            List<Chat> chats,
-            IList<SearchResult> documents,
-            int fileCount
-        )
+        /// <summary>With a filter: the newest whose name has a word starting with the first one typed.</summary>
+        private async Task<IReadOnlyList<SearchResult>> BestAsync(SearchQuery query, Narrow asked, CancellationToken cancel)
         {
+            if (!IsPlain(asked.Text))
+                return [];
+            var word = asked.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            var best = query with
+            {
+                SearchText = $"<{query.SearchText}> <startwith:{word}|\" {word}\"|_{word}|-{word}|\"({word}\"> {NotDocuments}",
+                SortBy = SortBy.DateModified,
+                SortDescending = true,
+            };
+            try
+            {
+                if (await files.QueryCountAsync(best, 30, cancel) == 0)
+                    return [];
+                return (await files.QueryRangeAsync(best, 0, 30, cancel))
+                    .DistinctBy(Name, StringComparer.OrdinalIgnoreCase)
+                    .Take(6)
+                    .Select(r => r with { HighlightedFileName = Mark(r.FileName, asked.Text) })
+                    .ToList();
+            }
+            catch (OperationCanceledException)
+            {
+                return [];
+            }
+        }
+
+        public static long Changed(SearchResult row) =>
+            ((long)row.DateModified.dwHighDateTime << 32) | (uint)row.DateModified.dwLowDateTime;
+
+        /// <summary>
+        /// The same search without the window: folders and documents by that name first, then other files, the newest
+        /// first. Also how many there are in all.
+        /// </summary>
+        public async Task<(List<SearchResult> Rows, int Count)> FindFilesAsync(Narrow asked, int limit, CancellationToken cancel)
+        {
+            var all = new SearchQuery($"{asked.Query} {asked.Text}".Trim(), SortBy.DateModified, true, false, false, false, false);
+            var rows = new List<SearchResult>();
+            if (asked.Text.Length >= 2)
+                rows.AddRange(
+                    (asked.Query.Length > 0 ? await BestAsync(all, asked, cancel) : await NamedAsync(all, asked.Text, cancel))
+                        .Where(r => !r.IsFile || NamedSo(r.FileName, asked.Text))
+                        .OrderByDescending(r => AppCatalog.Score(r.FileName, asked.Text) >= 58)
+                );
+            var count = await files.QueryCountAsync(all, limit, cancel);
+            if (rows.Count < limit && count > 0)
+                rows.AddRange(await files.QueryRangeAsync(all, 0, limit, cancel));
+            return (rows.DistinctBy(r => r.FullPathAndFileName, StringComparer.OrdinalIgnoreCase).Take(limit).ToList(), count);
+        }
+
+        private static bool IsPlain(string text) =>
+            text.Length > 0 && text.All(ch => char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_');
+
+        /// <summary>Files opened after typing this before, that are still there.</summary>
+        private static List<SearchResult> Opened(string text)
+        {
+            var rows = new List<SearchResult>();
+            foreach (var path in Picks.Files(text))
+            {
+                FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+                if (!info.Exists || RowFor(path) is { } known && InfoFor(known).Kind == RowKind.App)
+                    continue;
+                var time = info.LastWriteTimeUtc.ToFileTimeUtc();
+                rows.Add(
+                    new SearchResult(
+                        "",
+                        Mark(info.Name, text),
+                        path,
+                        info is FileInfo,
+                        info is FileInfo f ? f.Length : -1,
+                        new FILETIME { dwHighDateTime = (int)(time >> 32), dwLowDateTime = (int)time }
+                    )
+                );
+                if (rows.Count == 2)
+                    break;
+            }
+
+            return rows;
+        }
+
+        private static List<SearchResult> Build(Narrow asked, string filter, Found found)
+        {
+            var text = asked.Text;
             var rows = new List<SearchResult>();
             var all = filter.Length == 0;
 
@@ -239,36 +434,122 @@ namespace EverythingToolbar.Retarvis
                 }
             }
 
+            if (asked.Typing != null)
+            {
+                Section("Filters", Narrow.Matching(asked.Typing).Select(f => FilterRow(f.Word, f.Finds, "")));
+                if (asked.Typing == "/")
+                {
+                    Section("Type them anywhere", [
+                        FilterRow(".pdf", "Files of one type", ""),
+                        FilterRow(">100mb", "Bigger, or <1mb for smaller", ""),
+                    ]);
+                    Section("Drives", Narrow.Drives.Select(d => FilterRow(d.Letter.ToLowerInvariant(), d.Name, d.Free)));
+                }
+
+                return rows;
+            }
+
             if (filter == ChatsFilter)
             {
                 // By project, each project where its best chat is.
-                foreach (var g in chats.GroupBy(c => c.Group))
+                foreach (var g in found.Chats.GroupBy(c => c.Group))
                     Section(g.Key, g.Select(c => ChatRow(c, text, showGroup: false)));
                 return rows;
+            }
+
+            if (asked.List == "/game")
+            {
+                Section("Games", AppCatalog.GamesOnly(text, 80).Chunk(ShelfSize).Select(ShelfRow));
+                return rows;
+            }
+
+            if (all && asked.Query.Length > 0)
+            {
+                Section("Best matches", found.Named);
+                return rows; // a filter of files: only files
             }
 
             if (text.Length == 0)
             {
                 Section("Apps", (all ? AppCatalog.Usual(5) : AppCatalog.Usual(40)).Select(a => AppRow(a, text)));
                 if (all)
-                    Section("Recent chats", chats.Select(c => ChatRow(c, text, showGroup: true)));
+                    Section("Recent chats", found.Chats.Select(c => ChatRow(c, text, showGroup: true)));
                 return rows;
             }
 
-            var apps = AppCatalog.Apps(text, all ? 4 : 60);
+            var apps = AppCatalog.Apps(text, all ? 24 : 60);
             var settings = AppCatalog.Settings(text, all ? 2 : 20);
-            var ask = all && RetarvisLink.CanAsk ? AskRow(text) : null;
-            var askFirst = LooksLikeAQuestion(text) || apps.Count + settings.Count + documents.Count + fileCount == 0;
+            var folders = found
+                .Named.Where(r => !r.IsFile)
+                .Select(r => (Row: r, Score: AppCatalog.Score(r.FileName, text)))
+                .OrderByDescending(r => r.Score)
+                .Select(r => r.Row);
+            // Copies of one file in many folders would fill the section: keep the newest of each name.
+            var documents = found
+                .Named.Where(r => r.IsFile && NamedSo(r.FileName, text))
+                .OrderByDescending(r => AppCatalog.Score(r.FileName, text) >= 58); // the newest first within each
+            var seen = found.Opened.Select(r => r.FullPathAndFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+            // Everything marks the file type as well, which nobody typed.
+            IEnumerable<SearchResult> Few(IEnumerable<SearchResult> some, int most) =>
+                some.Where(r => !seen.Contains(r.FullPathAndFileName))
+                    .DistinctBy(Name, StringComparer.OrdinalIgnoreCase)
+                    .Take(most)
+                    .Select(r => r with { HighlightedFileName = Mark(r.FileName, text) });
+
+            // Several games that match well stand on a shelf together.
+            var games = all && text.Length > 1
+                ? apps.Where(a => AppCatalog.IsGame(a) && AppCatalog.Rank(a, text) >= 45).Take(ShelfSize).ToList()
+                : [];
+            if (games.Count >= ShelfFrom)
+                apps = apps.Except(games).ToList();
+            else
+                games = [];
+            if (all)
+                apps = apps.Take(4).ToList();
+
+            var quick = all ? Quick.Try(text, DateTime.Now) : null;
+            var ask = all && RetarvisLink.CanAsk ? AskRow(text) : null;
+            var askFirst =
+                LooksLikeAQuestion(text)
+                || apps.Count + games.Count + settings.Count + found.Named.Count + found.Files == 0;
+
+            if (quick is { } known)
+                Section("Answer", [AnswerRow(text, known.Answer, known.Detail)]);
+            else if (all && Answers.Wanted(text))
+                Section("Answer", [Answers.Row(text)]);
             if (ask != null && askFirst)
                 Section("Ask", [ask]);
-            Section("Apps", apps.Select(a => AppRow(a, text)));
-            Section("Settings", settings.Select(a => AppRow(a, text)));
-            Section("Documents", documents);
+
+            double Best(IEnumerable<AppEntry> some) =>
+                some.Take(1).Sum(a => AppCatalog.Rank(a, text) + Picks.Bonus(text, a.Path));
+            var ours = new List<(double Best, Action Add)>
+            {
+                // On a tie the first stays first.
+                (Best(apps) + 0.2, () => Section("Apps", apps.Select(a => AppRow(a, text)))),
+                (Best(games) + 0.1, () => Section("Games", games.Count > 0 ? [ShelfRow(games)] : [])),
+                (Best(settings), () => Section("Settings", settings.Select(a => AppRow(a, text)))),
+            };
+            foreach (var (_, add) in ours.OrderByDescending(o => o.Best))
+                add();
+
+            Section("Opened before", found.Opened);
+            Section("Folders", Few(folders, 3));
+            Section("Documents", Few(documents, 5));
             if (ask != null && !askFirst)
                 Section("Ask", [ask]);
-            Section("Chats", chats.Select(c => ChatRow(c, text, showGroup: true)));
+            Section("Chats", found.Chats.Select(c => ChatRow(c, text, showGroup: true)));
             return rows;
+        }
+
+        private static string Name(SearchResult row) => row.FileName;
+
+        /// <summary>False when only the file type matched: "cs" isn't after every .csv.</summary>
+        public static bool NamedSo(string file, string text)
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            return text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(w => name.Contains(Path.GetFileNameWithoutExtension(w), StringComparison.OrdinalIgnoreCase));
         }
 
         public static bool LooksLikeAQuestion(string text)
@@ -289,6 +570,26 @@ namespace EverythingToolbar.Retarvis
         private static SearchResult AskRow(string text) =>
             Row($"Ask Retarvis \"{text.Replace("*", "")}\"", AskPath, new RowInfo { Kind = RowKind.Ask, Text = text });
 
+        private static SearchResult ShelfRow(IReadOnlyList<AppEntry> games) =>
+            Row("Games", $@"retarvis:shelf\{games[0].Game}", new RowInfo { Kind = RowKind.Shelf, Games = games });
+
+        public static SearchResult AnswerRow(string question, string answer, string source) =>
+            Row(
+                "Answer",
+                @"retarvis:answer\" + question.Replace('\\', ' '),
+                new RowInfo
+                {
+                    Kind = RowKind.Answer,
+                    Question = question,
+                    Text = answer,
+                    Source = source,
+                    Answered = answer.Length > 0,
+                }
+            );
+
+        private static SearchResult FilterRow(string word, string finds, string right) =>
+            Row(word, @"retarvis:filter\" + word, new RowInfo { Kind = RowKind.Filter, Detail = finds, Right = right, Text = word });
+
         private static SearchResult AppRow(AppEntry app, string text)
         {
             var row = Row(
@@ -296,7 +597,7 @@ namespace EverythingToolbar.Retarvis
                 app.Path,
                 new RowInfo { Kind = RowKind.App, Right = app.Right, Text = app.Name }
             );
-            AppIcons.Apply(row);
+            AppIcons.Apply(row, app);
             return row;
         }
 
@@ -319,7 +620,7 @@ namespace EverythingToolbar.Retarvis
 
         private static SearchResult Row(string marked, string path, RowInfo info)
         {
-            var row = new SearchResult("", marked, path, true, -1, default(FILETIME));
+            var row = new SearchResult("", marked, path, true, -1, default);
             Info.Add(row, info);
             if (ByPath.Count > 2000)
                 ByPath.Clear();
@@ -331,9 +632,21 @@ namespace EverythingToolbar.Retarvis
 
         private static IList<SearchResult> Headed(IList<SearchResult> page, int from)
         {
+            if (Asked().Asked.Query.Contains("ext:"))
+                page = page.Select(r => r with { HighlightedFileName = PlainType(r.HighlightedFileName) }).ToList();
             if (from == 0 && page.Count > 0)
                 InfoOrNew(page[0]).Header = "Files";
             return page;
+        }
+
+        /// <summary>*marked* without the marks in its file type, which a filter found and nobody typed.</summary>
+        public static string PlainType(string marked)
+        {
+            var dot = marked.LastIndexOf('.');
+            if (dot < 0)
+                return marked;
+            var name = marked[..dot];
+            return name + (name.Count(ch => ch == '*') % 2 == 1 ? "*" : "") + marked[dot..].Replace("*", "");
         }
 
         /// <summary>Matches between asterisks, the way Everything marks its own.</summary>
@@ -369,18 +682,18 @@ namespace EverythingToolbar.Retarvis
             return name;
         }
 
-        private void Remember(SearchQuery query, IList<SearchResult> rows, bool oursOnly)
+        private void Remember(Recent recent)
         {
             lock (_lock)
             {
-                _recent.RemoveAll(r => r.Query == query);
-                _recent.Add((query, rows, oursOnly));
+                _recent.RemoveAll(r => r.Query == recent.Query);
+                _recent.Add(recent);
                 if (_recent.Count > 8)
                     _recent.RemoveAt(0);
             }
         }
 
-        private (IList<SearchResult> Rows, bool OursOnly)? Recall(SearchQuery query)
+        private Recent? Recall(SearchQuery query)
         {
             var (_, filter) = Asked();
             if (!IsOurs(filter))
@@ -389,7 +702,7 @@ namespace EverythingToolbar.Retarvis
             {
                 foreach (var r in _recent)
                     if (r.Query == query)
-                        return (r.Rows, r.OursOnly);
+                        return r;
             }
 
             return null;
@@ -409,7 +722,7 @@ namespace EverythingToolbar.Retarvis
             return image;
         }
 
-        public static void Apply(SearchResult row)
+        public static void Apply(SearchResult row, AppEntry app)
         {
             var images = ResultImageCache.Get(row);
             var path = row.FullPathAndFileName;
@@ -420,11 +733,12 @@ namespace EverythingToolbar.Retarvis
             }
 
             images.SetFixedIcon(Blank);
-            if (!path.StartsWith(AppCatalog.AppPrefix, StringComparison.Ordinal))
+            if (path.StartsWith("ms-settings:", StringComparison.Ordinal))
                 return;
             Task.Run(() =>
             {
-                if (ThumbnailProvider.GetImage(path, 32) is not { } loaded)
+                var from = app.Game.Length > 0 ? Games.IconFile(app.Game) : app.Icon.Length > 0 ? app.Icon : path;
+                if (from.Length == 0 || ThumbnailProvider.GetImage(from, 32) is not { } loaded)
                     return;
                 Cache[path] = loaded;
                 System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => images.SetFixedIcon(loaded));

@@ -6,6 +6,15 @@ beside a normal EverythingToolbar, with its own settings (`%APPDATA%\Retarvis Se
 
 Shortcut: Alt+Space (Settings > Shortcut).
 
+Type `/` for filters: `z:` a drive, `.pdf` a type, `>100mb` a size, `/game`, `/app`, `/folder`, `/today` and more.
+Steam and Epic games come from the libraries those programs list, with the covers Steam already keeps on disk.
+
+## Installing
+
+`Retarvis/package.sh <folder>` makes a zip and, with Inno Setup 6, `RetarvisSearchSetup_<version>.exe` (`setup.iss`).
+The setup needs no administrator. It fetches the .NET 8 Desktop Runtime from Microsoft and Everything from voidtools
+when they are missing, runs them only if their maker signed them, and Windows asks before they install.
+
 ## How it stays updatable
 
 Our code is in `EverythingToolbar/Retarvis/` and this folder, which upstream doesn't have. Upstream's files carry only
@@ -19,7 +28,7 @@ these small edits, the only places an update can conflict:
 | `EverythingToolbar/Behaviors/SearchWindowPlacement.cs` | `Shell.Place` centres the window |
 | `EverythingToolbar/EverythingToolbar.csproj` | our images and fonts |
 | `EverythingToolbar.Launcher/EverythingToolbar.Launcher.csproj`, `Settings/TaskbarIntegration.xaml` | the program's name |
-| `ConfigPaths`, `ToolbarLogger`, `SearchHistory`, `Launcher`, `TrayIcon`, `Utils`, `AutostartAdapter` | names of settings, log, startup entry |
+| `ConfigPaths` (also `RETARVIS_SEARCH_DATA`, another settings folder), `ToolbarLogger`, `SearchHistory`, `Launcher`, `TrayIcon`, `Utils`, `AutostartAdapter` | names of settings, log, startup entry |
 
 To take the newest EverythingToolbar release, in Git Bash:
 
@@ -32,5 +41,10 @@ everything back and says which files are in the way. `Retarvis/update.sh --build
 
 `RetarvisLink.cs` sends JSON over the local pipe `RetarvisIPC`; the other end is `retarvis/search_link.py` in
 Retarvis. Set `RETARVIS_PIPE` to try it against another pipe.
+
+`Service.cs` is the other direction: Retarvis (`retarvis/pc_search.py`) finds and opens things over the pipe
+`RetarvisSearch` (`RETARVIS_SEARCH_PIPE`). It opens installed apps and documents, never a program file it only found.
+
+`render.ps1` takes pictures of the real window off the screen, with settings of its own.
 
 Fonts: SIL Open Font License, texts in `EverythingToolbar/Retarvis/Assets/Fonts/licenses`.

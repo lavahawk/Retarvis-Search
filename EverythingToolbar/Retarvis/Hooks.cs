@@ -4,7 +4,6 @@ using System.Linq;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using EverythingToolbar.Core.Data;
 using EverythingToolbar.Core.Platform;
-using EverythingToolbar.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EverythingToolbar.Retarvis
@@ -17,6 +16,8 @@ namespace EverythingToolbar.Retarvis
         {
             WriteFirstSettings();
             AppCatalog.Refresh();
+            Service.Start();
+            _ = System.Threading.Tasks.Task.Run(Engine.EnsureRunning);
             return services
                 .AddSingleton<DefaultFilterProvider>(sp => WithOurs(
                     new DefaultFilterProvider(sp.GetRequiredService<IFilterNames>(), sp.GetRequiredService<ISettings>())
@@ -68,35 +69,64 @@ namespace EverythingToolbar.Retarvis
             return provider;
         }
 
-        /// <summary>Opens a row of ours. True when it was one.</summary>
-        public static bool Open(string path)
+        /// <summary>Opens a row of ours. True when it was one; otherwise *path* is what to open.</summary>
+        private static bool Open(ref string path)
         {
+            var typed = Narrow.Read(Ioc.Default.GetRequiredService<SearchState>().SearchTerm).Text;
+            var info = RetarvisClient.RowFor(path) is { } row ? RetarvisClient.InfoFor(row) : null;
             if (path.StartsWith("retarvis:", StringComparison.Ordinal))
             {
-                var info = RetarvisClient.RowFor(path) is { } row ? RetarvisClient.InfoFor(row) : null;
-                if (info?.Kind == RowKind.Ask)
-                    Shell.Report(RetarvisLink.SayAsync(info.Text));
-                else if (info?.Kind == RowKind.Chat)
-                    Shell.Report(RetarvisLink.OpenChatAsync(info.Id));
-                return true;
+                switch (info?.Kind)
+                {
+                    case RowKind.Ask:
+                        Shell.Report(RetarvisLink.SayAsync(info.Text));
+                        return true;
+                    case RowKind.Chat:
+                        Shell.Report(RetarvisLink.OpenChatAsync(info.Id));
+                        return true;
+                    case RowKind.Answer when info.Answered:
+                        Copy(info.Text);
+                        return true;
+                    case RowKind.Answer: // Enter came before the answer: Retarvis takes it from here
+                        Shell.Report(RetarvisLink.SayAsync(info.Question));
+                        return true;
+                    case RowKind.Shelf when info.Games.Count > 0:
+                        path = info.Games[info.At].Path;
+                        break;
+                    default:
+                        return true;
+                }
             }
 
-            if (RetarvisClient.IsPseudo(path))
+            if (RetarvisClient.IsPseudo(path) || info?.Kind == RowKind.App)
                 AppCatalog.Used(path);
+            Picks.Add(typed, path);
             return false;
+        }
+
+        private static void Copy(string text)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(text);
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // another program is holding the clipboard
+            }
         }
 
         private sealed class Launcher(IFileLauncher inner) : IFileLauncher
         {
             public void Open(string path, string? workingDirectory = null)
             {
-                if (!Hooks.Open(path))
+                if (!Hooks.Open(ref path))
                     inner.Open(path, RetarvisClient.IsPseudo(path) ? null : workingDirectory);
             }
 
             public void OpenAsAdmin(string path)
             {
-                if (!Hooks.Open(path))
+                if (!Hooks.Open(ref path))
                     inner.OpenAsAdmin(path);
             }
 

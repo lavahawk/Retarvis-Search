@@ -29,6 +29,11 @@ namespace EverythingToolbar.Retarvis
 
         public static bool Ready { get; private set; }
 
+        /// <summary>This Retarvis answers short questions here. An older one would open a chat with each.</summary>
+        public static bool Answers { get; private set; }
+
+        private static int _orbWaits;
+
         /// <summary>Raised with Retarvis's theme colours, from a background thread.</summary>
         public static event Action<JsonObject>? ThemeReceived;
 
@@ -61,8 +66,9 @@ namespace EverythingToolbar.Retarvis
                 if (!force && DateTime.UtcNow - _checked < TimeSpan.FromSeconds(20))
                     return Ready;
 
-                var info = await RequestAsync(new JsonObject { ["action"] = "search_info" }, 1500).ConfigureAwait(false);
+                var info = await RequestAsync(new JsonObject { ["action"] = "search_info", ["exe"] = Environment.ProcessPath }, 1500).ConfigureAwait(false);
                 Ready = info?["theme"] is JsonObject;
+                Answers = Ready && info!["answers"] is JsonValue a && a.TryGetValue(out bool can) && can;
                 _checked = DateTime.UtcNow;
                 if (!Ready)
                     return false;
@@ -75,7 +81,13 @@ namespace EverythingToolbar.Retarvis
                     File.WriteAllText(ExeFile, exe);
                 }
 
-                ThemeReceived?.Invoke((JsonObject)info["theme"]!);
+                var theme = (JsonObject)info["theme"]!;
+                // Retarvis is still drawing the orb of a new theme: fetch it when it's done.
+                if (theme["orb_soon"] == null)
+                    _orbWaits = 0;
+                else if (_orbWaits++ < 4)
+                    _ = Task.Delay(6000).ContinueWith(_ => CheckAsync(force: true), TaskScheduler.Default);
+                ThemeReceived?.Invoke(theme);
                 return true;
             }
             catch (IOException)
@@ -110,6 +122,16 @@ namespace EverythingToolbar.Retarvis
             foreach (var r in rows)
                 chats.Add(new Chat(Str(r, "id"), Str(r, "title"), Str(r, "group"), Str(r, "ago"), Str(r, "snippet")));
             return chats;
+        }
+
+        /// <summary>A short question's answer and where it is from; empty when Retarvis has none to give here.</summary>
+        public static async Task<(string Said, string Source)> AnswerAsync(string text)
+        {
+            if (!Answers)
+                return ("", "");
+            var reply = await RequestAsync(new JsonObject { ["action"] = "search_answer", ["text"] = text }, 12000)
+                .ConfigureAwait(false);
+            return (Str(reply, "answer"), Str(reply, "source"));
         }
 
         public static async Task<(string Title, List<Turn> Turns)?> ChatAsync(string id)

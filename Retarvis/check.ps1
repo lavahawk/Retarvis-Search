@@ -31,5 +31,56 @@ Same "whole path" $r::ShortPath("C:\a\b") "C:\a\b"
 $now = [DateTime]::UtcNow
 Same "minutes" $r::Ago($now.AddMinutes(-5), $now) "5m"
 Same "days" $r::Ago($now.AddDays(-3), $now) "3d"
+Same "type unmarked" $c::PlainType("a*cat*.*png*") "a*cat*.png"
+Same "type unmarked across" $c::PlainType("*a.b*") "*a*.b"
+Same "file type alone" $c::NamedSo("wine_data.csv", "cs") $false
+Same "file name" $c::NamedSo("cs notes.csv", "cs") $true
+Same "file with its type" $c::NamedSo("report.pdf", "report.pdf") $true
+
+# A Steam of two libraries, one on another drive, one that isn't there.
+$steam = Join-Path ([IO.Path]::GetTempPath()) "retarvis-check-steam"; Remove-Item $steam -Recurse -Force -ErrorAction Ignore
+New-Item -ItemType Directory -Force "$steam\steamapps", "$steam\other\steamapps" | Out-Null
+$other = "$steam\other".Replace('\', '\\')
+Set-Content "$steam\steamapps\libraryfolders.vdf" "`"0`" { `"path`" `"$($steam.Replace('\', '\\'))`" } `"1`" { `"path`" `"$other`" } `"2`" { `"path`" `"Q:\\gone`" }"
+function Game($in, $id, $name, $state, $dir) { Set-Content "$in\steamapps\appmanifest_$id.acf" "`"AppState`" { `"appid`" `"$id`" `"name`" `"$name`" `"StateFlags`" `"$state`" `"installdir`" `"$dir`" `"LastPlayed`" `"0`" }" }
+Game "$steam\other" 730 "Counter-Strike 2" 4 "Counter-Strike Global Offensive"
+Game $steam 570 "Dota 2" 6 "dota 2 beta"
+Game $steam 99 "Half Downloaded" 1026 "half"
+Game $steam 228980 "Steamworks Common Redistributables" 4 "shared"
+$games = [EverythingToolbar.Retarvis.Games]::Steam($steam)
+Same "steam games" (($games | Sort-Object Name | ForEach-Object Name) -join ',') "Counter-Strike 2,Dota 2"
+$cs = $games | Where-Object Game -eq 730
+Same "steam link" $cs.Path "steam://rungameid/730"
+foreach ($t in "cs", "cs2", "cs 2", "csgo", "counter strike", "counterstrike", "counter-strike 2", "global offensive") { Same "'$t' finds it" ($a::Rank($cs, $t) -gt 0) $true }
+Same "'word' doesn't" $a::Rank($cs, "word") 0
+Same "no steam" ([EverythingToolbar.Retarvis.Games]::Steam("").Count) 0
+Remove-Item $steam -Recurse -Force
+
+Same "slip swapped" $a::IsSlip("counterstrike2", "countersrtike") $true
+Same "slip still typing" $a::IsSlip("photoshop", "phtos") $true
+Same "slip other word" $a::IsSlip("counterstrike2", "computer") $false
+
+function Reads($typed, $text, $query, $list = "") { $n = [EverythingToolbar.Retarvis.Narrow]::Read($typed); Same "read '$typed'" "$($n.Text)|$($n.Query)|$($n.List)" "$text|$query|$list" }
+Reads "report" "report" ""
+Reads "z: .pdf report" "report" '"z:\" ext:pdf'
+Reads "c: z: x" "x" '<"c:\"|"z:\">'
+Reads "big >100mb" "big" "size:>100mb"
+Reads "/week notes" "notes" "dm:last7days"
+Reads "/games port" "port" "" "/game"
+Reads '"c: x"' '"c: x"' ""
+Same "filter being typed" ([EverythingToolbar.Retarvis.Narrow]::Read("/vi").Typing) "/vi"
+Same "a path is no filter" ([EverythingToolbar.Retarvis.Narrow]::Read("/usr").Typing) ""
+
+$day = [DateTime]::new(2026, 12, 21, 9, 0, 0)
+function Says($typed, $want) { $q = [EverythingToolbar.Retarvis.Quick]::Try($typed, $day); Same "quick '$typed'" $(if ($q) { $q.Item1 } else { "" }) $want }
+Says "15% of 80" "12"
+Says "2+2*3" "8"
+Says "(1+2)^2" "9"
+Says "5 km in miles" "3.11 mi"
+Says "1/0" ""
+Says "2024" ""
+Says "7-zip" ""
+Says "12-21-2026" ""
+Says "counter strike 2" ""
 if ($script:bad) { exit 1 }
 Write-Output "All checks passed."

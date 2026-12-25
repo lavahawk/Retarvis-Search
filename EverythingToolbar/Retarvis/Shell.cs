@@ -24,7 +24,7 @@ namespace EverythingToolbar.Retarvis
     internal sealed class Shell
     {
         private const double Shadow = 28;
-        private const string Prompt = "Search or ask";
+        private const string Prompt = "Search or ask, / for filters";
 
         private static Shell? _shown;
 
@@ -40,6 +40,7 @@ namespace EverythingToolbar.Retarvis
         private readonly ChatView _chat;
         private readonly TextBlock _hint = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         private string _termBeforeChat = "";
+        private RowInfo? _hinted;
 
         /// <summary>Our rows take the place of upstream's standard template; its other views can still be chosen.</summary>
         public static bool UsesOurRows => Ioc.Default.GetRequiredService<ISettings>().ItemTemplate == "Normal";
@@ -140,7 +141,7 @@ namespace EverythingToolbar.Retarvis
 
             var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom };
             line.SetResourceReference(Border.BackgroundProperty, "RetarvisLine");
-            var orb = new Orb
+            var orb = new Orb(() => Finish(RetarvisLink.ListenAsync()))
             {
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -297,16 +298,52 @@ namespace EverythingToolbar.Retarvis
                 return;
             }
 
-            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && OpenChat(_session.SelectedResult))
-                e.Handled = true;
+            if (Keyboard.Modifiers != ModifierKeys.None)
+                return;
+            var row = _session.SelectedResult;
+            e.Handled = e.Key switch
+            {
+                Key.Enter => OpenChat(row) || UseFilter(row),
+                // Tab goes through the filters above; while one is being typed it finishes it.
+                Key.Tab => UseFilter(row),
+                Key.Left => Browse(row, -1),
+                Key.Right => Browse(row, 1),
+                _ => false,
+            };
         }
 
         private void OnClick(object sender, MouseButtonEventArgs e)
         {
             if (e.OriginalSource is not DependencyObject source || Above<RowView>(source) is not { } view)
                 return;
-            if (view.IsHeading(source) || OpenChat(view.DataContext as SearchResult))
+            var row = view.DataContext as SearchResult;
+            if (view.IsHeading(source) || !view.PickAt(source) || OpenChat(row) || UseFilter(row))
                 e.Handled = true;
+        }
+
+        /// <summary>Along a shelf of games, once the text has no more letters that way.</summary>
+        private bool Browse(SearchResult? row, int by)
+        {
+            if (row == null || RetarvisClient.InfoFor(row) is not { Kind: RowKind.Shelf } shelf)
+                return false;
+            if (_box.IsKeyboardFocused && (_box.SelectionLength > 0 || _box.CaretIndex < _box.Text.Length))
+                return false;
+            if (shelf.At + by < 0 || shelf.At + by >= shelf.Games.Count)
+                return by > 0; // past the first one, Left is the text's again
+            shelf.Pick(shelf.At + by);
+            return true;
+        }
+
+        /// <summary>Puts a filter picked from the list into the text, ready for the rest.</summary>
+        private bool UseFilter(SearchResult? row)
+        {
+            if (row == null || RetarvisClient.InfoFor(row) is not { Kind: RowKind.Filter } info)
+                return false;
+            var typed = _state.SearchTerm;
+            _box.Text = typed[..(typed.LastIndexOf('/') is var at and >= 0 ? at : typed.Length)] + info.Text + " ";
+            _box.CaretIndex = _box.Text.Length;
+            _box.Focus();
+            return true;
         }
 
         private static T? Above<T>(DependencyObject? from)
@@ -350,9 +387,24 @@ namespace EverythingToolbar.Retarvis
                 ShowHint();
         }
 
+        private void OnAnswer() => _window.Dispatcher.BeginInvoke(ShowHint);
+
         private void ShowHint()
         {
             var row = _session.SelectedResult;
+            if (_hinted != null)
+                _hinted.Changed -= OnAnswer;
+            _hinted = row == null ? null : RetarvisClient.InfoFor(row);
+            if (_hinted is { Kind: RowKind.Answer })
+                _hinted.Changed += OnAnswer;
+            else
+                _hinted = null;
+            if (_hinted is { Gone: true } && _session.SelectedIndex >= 0)
+            {
+                _session.SelectedIndex++; // no answer came: on to the row that asks Retarvis
+                return;
+            }
+
             _hint.Text =
                 ChatShows ? "Enter to send"
                 : row == null ? ""
@@ -360,6 +412,9 @@ namespace EverythingToolbar.Retarvis
                 {
                     RowKind.Ask => "Enter to ask",
                     RowKind.Chat => "Enter to read",
+                    RowKind.Answer => RetarvisClient.InfoFor(row).Answered ? "Enter to copy" : "Enter to ask",
+                    RowKind.Shelf => "Enter to play",
+                    RowKind.Filter => "Enter to use",
                     _ => "Enter to open",
                 };
         }
