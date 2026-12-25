@@ -47,8 +47,16 @@ Game "$steam\other" 730 "Counter-Strike 2" 4 "Counter-Strike Global Offensive"
 Game $steam 570 "Dota 2" 6 "dota 2 beta"
 Game $steam 99 "Half Downloaded" 1026 "half"
 Game $steam 228980 "Steamworks Common Redistributables" 4 "shared"
+# Games added by hand, in the binary list Steam keeps for each account: one is hidden, one is gone from the disk.
+function Added($i, $id, $name, $exe, $hidden) { "`0$i`0`u{2}appid`0$id" + "`u{1}AppName`0$name`0`u{1}Exe`0`"$exe`"`0`u{2}IsHidden`0$([char]$hidden)`0`0`0`0tags`0`u{8}`u{8}" }
+New-Item -ItemType Directory -Force "$steam\userdata\1\config" | Out-Null
+$here = (Get-Process -Id $PID).Path
+$list = "`0shortcuts`0" + (Added 0 "AAA$([char]0xB0)" "My Game.exe - Shortcut" $here 0) + (Added 1 "BBB$([char]0xB0)" "Hidden" $here 1) + (Added 2 "CCC$([char]0xB0)" "Gone" "C:\gone\gone.exe" 0) + "`u{8}`u{8}"
+[IO.File]::WriteAllBytes("$steam\userdata\1\config\shortcuts.vdf", [Text.Encoding]::Latin1.GetBytes($list))
 $games = [EverythingToolbar.Retarvis.Games]::Steam($steam)
-Same "steam games" (($games | Sort-Object Name | ForEach-Object Name) -join ',') "Counter-Strike 2,Dota 2"
+Same "steam games" (($games | Sort-Object Name | ForEach-Object Name) -join ',') "Counter-Strike 2,Dota 2,My Game"
+$id = [BitConverter]::ToUInt32([byte[]](0x41, 0x41, 0x41, 0xB0), 0)
+Same "added game's link" ($games | Where-Object Name -eq "My Game").Path "steam://rungameid/$(([uint64]$id -shl 32) -bor 0x02000000)"
 $cs = $games | Where-Object Game -eq 730
 Same "steam link" $cs.Path "steam://rungameid/730"
 foreach ($t in "cs", "cs2", "cs 2", "csgo", "counter strike", "counterstrike", "counter-strike 2", "global offensive") { Same "'$t' finds it" ($a::Rank($cs, $t) -gt 0) $true }

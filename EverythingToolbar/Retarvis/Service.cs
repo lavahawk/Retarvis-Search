@@ -160,7 +160,7 @@ namespace EverythingToolbar.Retarvis
 
         private static string KindOf(AppEntry app) =>
             app.Right == "Steam, not installed" ? "game, not installed"
-            : AppCatalog.IsGame(app) || app.Right == "Epic Games" ? "game"
+            : AppCatalog.IsGame(app) ? "game"
             : app.Path.StartsWith("ms-settings:", StringComparison.Ordinal) ? "Windows settings page"
             : "app";
 

@@ -115,7 +115,7 @@ namespace EverythingToolbar.Retarvis
                     var type = Path.GetExtension(file).ToLowerInvariant();
                     if (type is not (".lnk" or ".url"))
                         continue;
-                    var name = Regex.Replace(Path.GetFileNameWithoutExtension(file), @"(\.exe)?( - (Copy|Shortcut)( \(\d+\))?)+$", "");
+                    var name = Plain(Path.GetFileNameWithoutExtension(file));
                     if (IsClutter(name, ""))
                         continue;
                     string right = "",
@@ -134,6 +134,9 @@ namespace EverythingToolbar.Retarvis
 
             return found.OrderBy(a => a.Right.Length).ToList();
         }
+
+        /// <summary>A shortcut's name without what Windows adds to it.</summary>
+        public static string Plain(string name) => Regex.Replace(name, @"(\.exe)?( - (Copy|Shortcut)( \(\d+\))?)+$", "");
 
         private static string? SteamLink(string file)
         {

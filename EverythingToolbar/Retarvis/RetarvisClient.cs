@@ -737,7 +737,7 @@ namespace EverythingToolbar.Retarvis
                 return;
             Task.Run(() =>
             {
-                var from = app.Game.Length > 0 ? Games.IconFile(app.Game) : app.Icon.Length > 0 ? app.Icon : path;
+                var from = app.Icon.Length > 0 ? app.Icon : app.Game.Length > 0 ? Games.IconFile(app.Game) : path;
                 if (from.Length == 0 || ThumbnailProvider.GetImage(from, 32) is not { } loaded)
                     return;
                 Cache[path] = loaded;

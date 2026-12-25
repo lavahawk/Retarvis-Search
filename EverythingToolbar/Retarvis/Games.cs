@@ -15,7 +15,8 @@ namespace EverythingToolbar.Retarvis
 {
     /// <summary>
     /// Installed games. Windows only lists the ones with a Start menu shortcut, so these are read from the
-    /// launchers' own records: every library Steam lists, on any drive, and Epic's manifests.
+    /// launchers' own records: every library Steam lists, on any drive, the games people added to Steam themselves, and
+    /// Epic's manifests.
     /// </summary>
     public static class Games
     {
@@ -77,7 +78,114 @@ namespace EverythingToolbar.Retarvis
                 }
             }
 
+            games.AddRange(Added(steam));
             return games.DistinctBy(g => g.Path).ToList();
+        }
+
+        /// <summary>Games from elsewhere that were added to Steam ("Add a non-Steam game").</summary>
+        private static List<AppEntry> Added(string steam)
+        {
+            var games = new List<AppEntry>();
+            try
+            {
+                var users = Path.Combine(steam, "userdata");
+                if (!Directory.Exists(users))
+                    return games;
+                // Each account has its own, and Steam only starts those of the one signed in.
+                var active = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0) as int? ?? 0;
+                var file = Directory
+                    .GetDirectories(users)
+                    .Select(u => new FileInfo(Path.Combine(u, "config", "shortcuts.vdf")))
+                    .Where(f => f.Exists)
+                    .OrderByDescending(f => active != 0 && f.Directory!.Parent!.Name == ((uint)active).ToString())
+                    .ThenByDescending(f => f.LastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (file == null)
+                    return games;
+                foreach (var one in Shortcuts(File.ReadAllBytes(file.FullName)))
+                {
+                    string Value(string key) => one.TryGetValue(key, out var v) ? v : "";
+                    var exe = Value("exe").Trim().Trim('"');
+                    var name = AppCatalog.Plain(Regex.Replace(Value("appname"), @"\.(exe|lnk|url)(?=$| - )", "", RegexOptions.IgnoreCase)).Trim();
+                    if (name.Length == 0 || !uint.TryParse(Value("appid"), out var id) || id == 0 || Value("ishidden") == "1")
+                        continue;
+                    if (Path.IsPathRooted(exe) && !File.Exists(exe))
+                        continue; // deleted since, or on a drive that isn't plugged in
+                    _ = long.TryParse(Value("lastplaytime"), out var played);
+                    var icon = Value("icon").Trim('"');
+                    games.Add(new AppEntry(name, SteamPrefix + (((ulong)id << 32) | 0x02000000), "Steam")
+                    {
+                        Also = Path.GetFileNameWithoutExtension(exe),
+                        Icon = File.Exists(icon) ? icon : exe,
+                        Game = id.ToString(),
+                        Played = played,
+                    });
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // being written, or of a form not known here: the others are listed all the same
+            }
+
+            return games;
+        }
+
+        /// <summary>
+        /// Steam's binary list: a type byte, a name, a value. 0 opens a group, 1 is text, 2 a number, 7 a long one,
+        /// 8 closes the group. Names come in lower case: Steam has written them both ways.
+        /// </summary>
+        private static List<Dictionary<string, string>> Shortcuts(byte[] data)
+        {
+            var found = new List<Dictionary<string, string>>();
+            int at = 0,
+                depth = 0;
+            string Next()
+            {
+                var end = Array.IndexOf(data, (byte)0, at);
+                if (end < 0)
+                    throw new ArgumentException("cut short");
+                var text = System.Text.Encoding.UTF8.GetString(data, at, end - at);
+                at = end + 1;
+                return text;
+            }
+
+            while (at < data.Length)
+            {
+                var type = data[at++];
+                if (type == 8)
+                {
+                    depth--;
+                    continue;
+                }
+
+                var name = Next().ToLowerInvariant();
+                var value = "";
+                switch (type)
+                {
+                    case 0:
+                        if (++depth == 2) // the list itself is the first group
+                            found.Add([]);
+                        continue;
+                    case 1:
+                        value = Next();
+                        break;
+                    case 2:
+                        value = BitConverter.ToUInt32(data, at).ToString();
+                        at += 4;
+                        break;
+                    case 7:
+                        value = BitConverter.ToUInt64(data, at).ToString();
+                        at += 8;
+                        break;
+                    default:
+                        throw new ArgumentException("unknown type");
+                }
+
+                if (depth == 2)
+                    found[^1][name] = value;
+            }
+
+            return found;
         }
 
         public static List<AppEntry> Epic()
@@ -104,6 +212,7 @@ namespace EverythingToolbar.Retarvis
                     games.Add(new AppEntry(name, $"{EpicPrefix}apps/{id}?action=launch&silent=true", "Epic Games")
                     {
                         Icon = Path.Combine(Value("InstallLocation"), Value("LaunchExecutable")),
+                        Game = "epic-" + Regex.Replace(Value("AppName"), @"\W", ""),
                     });
                 }
                 catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
@@ -179,6 +288,9 @@ namespace EverythingToolbar.Retarvis
             var file = CoverFile(id);
             if (file.Length == 0)
             {
+                // Added games have ids from 2^31 up, and Epic's aren't numbers: Steam has no art of either.
+                if (!int.TryParse(id, out _))
+                    return null;
                 // Not opened in Steam on this computer yet: Steam's public art, kept for next time.
                 try
                 {
