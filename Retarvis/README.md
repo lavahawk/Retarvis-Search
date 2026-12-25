@@ -28,6 +28,8 @@ these small edits, the only places an update can conflict:
 | `EverythingToolbar/Behaviors/SearchWindowPlacement.cs` | `Shell.Place` centres the window |
 | `EverythingToolbar/EverythingToolbar.csproj` | our images and fonts |
 | `EverythingToolbar.Launcher/EverythingToolbar.Launcher.csproj`, `Settings/TaskbarIntegration.xaml` | the program's name |
+| `EverythingToolbar.App/Services/FilterProvider.cs` | `Named` brings back several remembered filters |
+| `Launcher`, `TrayIcon` | a left click on the tray icon opens and closes the window |
 | `ConfigPaths` (also `RETARVIS_SEARCH_DATA`, another settings folder), `ToolbarLogger`, `SearchHistory`, `Launcher`, `TrayIcon`, `Utils`, `AutostartAdapter` | names of settings, log, startup entry |
 
 To take the newest EverythingToolbar release, in Git Bash:

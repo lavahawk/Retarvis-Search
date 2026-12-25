@@ -1,5 +1,5 @@
 # Pictures of the real search window, drawn far off the screen and never activated, with settings of its own.
-#   render.ps1 -Bin <build folder> -Out <folder> -Shots 'cs ;; / ;; z: .pdf report'
+#   render.ps1 -Bin <build folder> -Out <folder> -Shots 'cs ;; / ;; z: .pdf report ;; {Apps + Documents} notes'
 # A shot may end in keys: 'cs>Right>Right'. Set RETARVIS_PIPE to a test pipe, or a name nobody has for no Retarvis.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [string]$Shots = '', [int]$Wait = 1500, [double]$Scale = 1.5)
 $ErrorActionPreference = "Stop"
@@ -33,6 +33,12 @@ $w.ShowActivated = $false; $w.ShowInTaskbar = $false; $w.Topmost = $false
 & $frame 2500
 $n = 0
 foreach ($shot in $Shots -split ' ;; ') {
+    $all = $ioc.GetService([EverythingToolbar.App.Services.FilterProvider]).Filters
+    $state.Filter = $all[0]
+    if ($shot -match '^\{(.+?)\} ?(.*)$') {
+        $shot = $Matches[2]
+        foreach ($name in $Matches[1] -split ' \+ ') { $state.Filter = [EverythingToolbar.Retarvis.Mixed]::Toggle($state.Filter, ($all | Where-Object Name -eq $name), $all) }
+    }
     $parts = $shot -split '(?<=[^ >])>(?=[A-Z])'
     $state.SearchTerm = $parts[0]
     & $frame $Wait

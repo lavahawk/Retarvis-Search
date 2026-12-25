@@ -37,6 +37,7 @@ namespace EverythingToolbar.Retarvis
         private readonly TextBox _box;
         private readonly ListView _list;
         private readonly FrameworkElement _filters;
+        private readonly FilterBar _bar;
         private readonly ChatView _chat;
         private readonly TextBlock _hint = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         private string _termBeforeChat = "";
@@ -64,6 +65,7 @@ namespace EverythingToolbar.Retarvis
             _box = window.SearchBox.TextBox;
             _list = window.SearchResultsView.SearchResultsListView;
             _filters = (FrameworkElement)window.FilterSelector.Parent;
+            _bar = new FilterBar(_state);
             _chat = new ChatView(CloseChat, id => Finish(RetarvisLink.OpenChatAsync(id)));
 
             Look.MatchLightOrDark();
@@ -74,6 +76,7 @@ namespace EverythingToolbar.Retarvis
             _window.PreviewMouseLeftButtonUp += OnClick;
             _window.Showing += (_, _) => OnShowing();
             _window.Hidden += (_, _) => CloseChat();
+            _window.Hiding += (_, _) => _bar.IsOpen = false;
             _session.PropertyChanged += OnSessionChanged;
             _settings.PropertyChanged += OnSettingsChanged;
             Look.Changed += Redraw;
@@ -183,14 +186,11 @@ namespace EverythingToolbar.Retarvis
             _chat.SetResourceReference(Grid.RowProperty, "SearchResultsViewGridRow");
             _content.Children.Add(_chat);
             UseRows();
+            // Ours takes several at once; upstream's keeps the chosen one in step behind it.
+            _window.FilterSelector.Content = _bar;
+            _window.FilterSelector.OpacityMask = null;
             foreach (UIElement part in ((Grid)_filters).Children)
                 part.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            foreach (FrameworkElement part in ((StackPanel)_window.FilterSelector.Content).Children)
-            {
-                part.VerticalAlignment = VerticalAlignment.Center;
-                if (part is ComboBox)
-                    part.Margin = new Thickness(0, 4, 0, 0); // its text sits high in its box
-            }
 
             var menu = (ContextMenu)_window.SearchResultsView.Resources["ListViewItemContextMenu"];
             var ask = new MenuItem { Header = "Ask Retarvis about this", Icon = "\uE8F2" };
@@ -227,10 +227,7 @@ namespace EverythingToolbar.Retarvis
         private void Redraw()
         {
             _list.Items.Refresh();
-            System.Windows.Data.CollectionViewSource.GetDefaultView(
-                Ioc.Default.GetRequiredService<App.Services.FilterProvider>().VisibleFilters
-            ).Refresh();
-            _window.FilterSelector.SelectedFilter = _state.Filter;
+            _bar.Fill();
         }
 
         private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
@@ -269,6 +266,13 @@ namespace EverythingToolbar.Retarvis
 
         private void OnKey(KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && _bar.IsOpen)
+            {
+                _bar.IsOpen = false;
+                e.Handled = true;
+                return;
+            }
+
             if (ChatShows)
             {
                 switch (e.Key)

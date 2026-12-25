@@ -15,6 +15,7 @@ namespace EverythingToolbar.Retarvis
         public static IServiceCollection AddRetarvis(this IServiceCollection services)
         {
             WriteFirstSettings();
+            FilterProvider.Named = Mixed.Named;
             AppCatalog.Refresh();
             Service.Start();
             _ = System.Threading.Tasks.Task.Run(Engine.EnsureRunning);

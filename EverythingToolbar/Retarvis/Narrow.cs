@@ -75,6 +75,7 @@ namespace EverythingToolbar.Retarvis
             var drives = new List<string>();
             var types = new List<string>();
             var query = new List<string>();
+            var kinds = new List<string>();
             var list = "";
             string? typing = null;
             var tokens = Token.Matches(typed).Select(m => m.Value).ToList();
@@ -93,8 +94,10 @@ namespace EverythingToolbar.Retarvis
                 {
                     if (filter.Query.Length == 0)
                         list = filter.Word;
-                    else
+                    else if (filter.Query.StartsWith("dm:"))
                         query.Add(filter.Query);
+                    else
+                        kinds.Add(filter.Query);
                 }
                 else if (i == tokens.Count - 1 && Regex.IsMatch(word, "^/[a-z]*$") && !typed.EndsWith(' ') && Matching(word).Any())
                     typing = word;
@@ -103,7 +106,10 @@ namespace EverythingToolbar.Retarvis
             }
 
             if (types.Count > 0)
-                query.Insert(0, "ext:" + string.Join(';', types));
+                kinds.Insert(0, "ext:" + string.Join(';', types));
+            // Several kinds add up: "/pic /video" is both.
+            if (kinds.Count > 0)
+                query.Insert(0, kinds.Count == 1 ? kinds[0] : "<" + string.Join('|', kinds) + ">");
             if (drives.Count > 0)
                 query.Insert(0, drives.Count == 1 ? drives[0] : "<" + string.Join('|', drives) + ">");
             return new Narrow

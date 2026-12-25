@@ -74,10 +74,23 @@ Reads "z: .pdf report" "report" '"z:\" ext:pdf'
 Reads "c: z: x" "x" '<"c:\"|"z:\">'
 Reads "big >100mb" "big" "size:>100mb"
 Reads "/week notes" "notes" "dm:last7days"
+Reads "/zip .pdf x" "x" "<ext:pdf|ext:zip;7z;rar;tar;gz;xz;iso>"
 Reads "/games port" "port" "" "/game"
 Reads '"c: x"' '"c: x"' ""
 Same "filter being typed" ([EverythingToolbar.Retarvis.Narrow]::Read("/vi").Typing) "/vi"
 Same "a path is no filter" ([EverythingToolbar.Retarvis.Narrow]::Read("/usr").Typing) ""
+
+$m = [EverythingToolbar.Retarvis.Mixed]
+function Filter($name, $search) { $f = [EverythingToolbar.Core.Data.Filter]::new(); $f.GetType().GetProperty("Name").SetValue($f, $name); $f.GetType().GetProperty("Search").SetValue($f, $search); $f }
+$list = [EverythingToolbar.Core.Data.Filter[]]@((Filter "All" ""), (Filter "Apps" $c::AppsFilter), (Filter "Docs" "ext:doc"), (Filter "Folder" "folder:"))
+$two = $m::Toggle($list[3], $list[2], $list)
+Same "two filters" "$($two.Name): $($two.Search)" "Docs + Folder: <ext:doc|folder:>"
+Same "apps aren't Everything's" $m::Toggle($two, $list[1], $list).Search "<ext:doc|folder:>"
+Same "one off again" $m::Toggle($two, $list[2], $list).Name "Folder"
+Same "none left" $m::Toggle($list[2], $list[2], $list).Name "All"
+Same "all clears" $m::Toggle($two, $list[0], $list).Name "All"
+Same "by name" $m::Named("Docs + Folder", $list).Search $two.Search
+Same "a name that is gone" $m::Named("Docs + Gone", $list) ""
 
 $day = [DateTime]::new(2026, 12, 21, 9, 0, 0)
 function Says($typed, $want) { $q = [EverythingToolbar.Retarvis.Quick]::Try($typed, $day); Same "quick '$typed'" $(if ($q) { $q.Item1 } else { "" }) $want }

@@ -1,4 +1,6 @@
-﻿using System.Collections.ObjectModel;
+﻿using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -98,6 +100,9 @@ namespace EverythingToolbar.App.Services
             OnPropertyChanged(nameof(OverflowFilters));
         }
 
+        /// <summary>Finds a remembered filter that isn't in the list.</summary>
+        public static Func<string, IEnumerable<Filter>, Filter?>? Named { get; set; }
+
         public Filter GetInitialFilter()
         {
             if (_settings.IsRememberFilter)
@@ -107,6 +112,9 @@ namespace EverythingToolbar.App.Services
                     if (filter.Name == _settings.LastFilter)
                         return filter;
                 }
+
+                if (Named?.Invoke(_settings.LastFilter, Filters) is { } other)
+                    return other;
             }
 
             return Filters[0];

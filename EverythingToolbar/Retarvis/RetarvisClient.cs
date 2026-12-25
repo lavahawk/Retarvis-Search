@@ -96,17 +96,27 @@ namespace EverythingToolbar.Retarvis
 
         public static SearchResult? RowFor(string path) => ByPath.GetValueOrDefault(path);
 
-        public async Task<int> QueryCountAsync(SearchQuery query, int pageSize, CancellationToken cancel)
+        private (SearchQuery Query, Task Task)? _counting;
+
+        public Task<int> QueryCountAsync(SearchQuery query, int pageSize, CancellationToken cancel)
+        {
+            var task = CountAsync(query, pageSize, cancel);
+            _counting = (Plain(query), task);
+            return task;
+        }
+
+        private async Task<int> CountAsync(SearchQuery query, int pageSize, CancellationToken cancel)
         {
             var (asked, filter) = Asked();
             query = Plain(query);
-            if (!IsOurs(filter))
+            if (!filter.Ours)
                 return await files.QueryCountAsync(query, pageSize, cancel);
 
             var text = asked.Text;
             var oursOnly = OursOnly(asked, filter);
-            var everything = !oursOnly && asked.Query.Length == 0;
-            var chats = oursOnly || everything ? ChatsAsync(text, filter) : Task.FromResult(new List<Chat>());
+            var plain = !oursOnly && asked.Query.Length == 0;
+            var everything = plain && filter.All;
+            var chats = oursOnly || plain ? ChatsAsync(text, filter) : Task.FromResult(new List<Chat>());
             var opened = everything ? Task.Run(() => Opened(text), cancel) : Task.FromResult(new List<SearchResult>());
             var named =
                 oursOnly || query.UseRegex || text.Length < 2 ? []
@@ -131,7 +141,7 @@ namespace EverythingToolbar.Retarvis
             // Used only while the scroll bar is dragged: no waiting for Retarvis here.
             var (asked, filter) = Asked();
             query = Plain(query);
-            if (!IsOurs(filter))
+            if (!filter.Ours)
                 return files.QueryCountSync(query, pageSize, cancel);
 
             var oursOnly = OursOnly(asked, filter);
@@ -149,6 +159,9 @@ namespace EverythingToolbar.Retarvis
         )
         {
             query = Plain(query);
+            // The list can ask for its rows before they are counted: without ours it would show the files alone.
+            if (Asked().Filter.Ours && Recall(query) == null && _counting is { } counting && counting.Query == query)
+                await counting.Task;
             if (Recall(query) is not { Rows: var rows, OursOnly: var oursOnly, First: var first })
                 return await files.QueryRangeAsync(query, startIndex, pageSize, cancel);
 
@@ -227,24 +240,41 @@ namespace EverythingToolbar.Retarvis
             || path.StartsWith(Games.EpicPrefix, StringComparison.Ordinal)
             || path.StartsWith(AppCatalog.AppPrefix, StringComparison.Ordinal);
 
-        private static bool IsOurs(string filter) => filter is "" or AppsFilter or ChatsFilter;
+        /// <summary>What the filters let through: everything, or any of apps, chats and kinds of files.</summary>
+        internal readonly record struct Wanted(bool All, bool Apps, bool Chats, bool Files)
+        {
+            /// <summary>False when it is files alone, which need nothing from us.</summary>
+            public bool Ours => All || Apps || Chats;
+
+            public static Wanted From(Filter filter)
+            {
+                var parts = Mixed.PartsOf(filter);
+                return new Wanted(
+                    parts.All(p => p.Search.Length == 0),
+                    parts.Any(p => p.Search == AppsFilter),
+                    parts.Any(p => p.Search == ChatsFilter),
+                    parts.Any(p => !Mixed.IsList(p))
+                );
+            }
+        }
 
         // The query carries Everything's own syntax; what the user typed is in the search state.
-        private static (Narrow Asked, string Filter) Asked()
+        private static (Narrow Asked, Wanted Filter) Asked()
         {
             var state = Ioc.Default.GetRequiredService<SearchState>();
             var asked = Narrow.Read(state.SearchTerm);
             var filter = asked.List switch
             {
-                "/chat" => ChatsFilter,
-                "/app" or "/game" => AppsFilter,
-                _ => state.Filter.Search,
+                "/chat" => new Wanted(false, false, true, false),
+                "/app" or "/game" => new Wanted(false, true, false, false),
+                _ => Wanted.From(state.Filter),
             };
             return (asked, filter);
         }
 
-        private static bool OursOnly(Narrow asked, string filter) =>
-            filter.Length > 0 || asked.Typing != null || (asked.Text.Length == 0 && asked.Query.Length == 0);
+        private static bool OursOnly(Narrow asked, Wanted filter) =>
+            asked.Typing != null
+            || (filter.All ? asked.Text.Length == 0 && asked.Query.Length == 0 : !filter.Files);
 
         /// <summary>The query with typed filters in Everything's words.</summary>
         private static SearchQuery Plain(SearchQuery query)
@@ -265,13 +295,13 @@ namespace EverythingToolbar.Retarvis
             int Files
         );
 
-        private static async Task<List<Chat>> ChatsAsync(string text, string filter)
+        private static async Task<List<Chat>> ChatsAsync(string text, Wanted filter)
         {
-            if (filter == AppsFilter)
+            if (!filter.All && !filter.Chats)
                 return [];
             await RetarvisLink.CheckAsync().ConfigureAwait(false);
             var limit =
-                filter == ChatsFilter ? 50
+                filter is { All: false, Apps: false, Files: false } ? 50
                 : text.Length == 0 ? 6
                 : 3;
             // They take about 20 ms; a busy Retarvis doesn't hold up the files.
@@ -416,11 +446,11 @@ namespace EverythingToolbar.Retarvis
             return rows;
         }
 
-        private static List<SearchResult> Build(Narrow asked, string filter, Found found)
+        private static List<SearchResult> Build(Narrow asked, Wanted filter, Found found)
         {
             var text = asked.Text;
             var rows = new List<SearchResult>();
-            var all = filter.Length == 0;
+            var all = filter.All;
 
             void Section(string header, IEnumerable<SearchResult> items)
             {
@@ -449,7 +479,7 @@ namespace EverythingToolbar.Retarvis
                 return rows;
             }
 
-            if (filter == ChatsFilter)
+            if (filter is { All: false, Apps: false, Files: false })
             {
                 // By project, each project where its best chat is.
                 foreach (var g in found.Chats.GroupBy(c => c.Group))
@@ -463,7 +493,7 @@ namespace EverythingToolbar.Retarvis
                 return rows;
             }
 
-            if (all && asked.Query.Length > 0)
+            if ((all || filter.Files) && asked.Query.Length > 0)
             {
                 Section("Best matches", found.Named);
                 return rows; // a filter of files: only files
@@ -471,9 +501,20 @@ namespace EverythingToolbar.Retarvis
 
             if (text.Length == 0)
             {
-                Section("Apps", (all ? AppCatalog.Usual(5) : AppCatalog.Usual(40)).Select(a => AppRow(a, text)));
-                if (all)
+                if (all || filter.Apps)
+                    Section("Apps", AppCatalog.Usual(all || filter.Chats || filter.Files ? 5 : 40).Select(a => AppRow(a, text)));
+                if (all || filter.Chats)
                     Section("Recent chats", found.Chats.Select(c => ChatRow(c, text, showGroup: true)));
+                return rows;
+            }
+
+            if (filter.Files || filter.Chats)
+            {
+                // Several filters at once: each has its part, and the files follow.
+                if (filter.Apps)
+                    Section("Apps", AppCatalog.Apps(text, 6).Select(a => AppRow(a, text)));
+                Section("Best matches", found.Named);
+                Section("Chats", found.Chats.Select(c => ChatRow(c, text, showGroup: true)));
                 return rows;
             }
 
@@ -696,7 +737,7 @@ namespace EverythingToolbar.Retarvis
         private Recent? Recall(SearchQuery query)
         {
             var (_, filter) = Asked();
-            if (!IsOurs(filter))
+            if (!filter.Ours)
                 return null;
             lock (_lock)
             {

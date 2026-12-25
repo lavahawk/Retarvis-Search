@@ -291,7 +291,11 @@ namespace EverythingToolbar.Launcher
                     );
 
                     var app = new Application();
-                    using var trayIcon = new TrayIcon(OpenSettingsWindow, app.Shutdown);
+                    using var trayIcon = new TrayIcon(
+                        OpenSettingsWindow,
+                        app.Shutdown,
+                        () => Ioc.Default.GetRequiredService<SearchWindowController>().TogglePopupAtCursor()
+                    );
                     app.Run(new LauncherWindow(trayIcon));
                 }
                 else

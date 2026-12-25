@@ -10,8 +10,9 @@ namespace EverythingToolbar.Launcher
     {
         private readonly TrayIconHost _notifyIcon;
         private Win32Icon? _iconSource;
+        private long _lastClick = long.MinValue / 2;
 
-        public TrayIcon(Action onOpenSettings, Action onQuit)
+        public TrayIcon(Action onOpenSettings, Action onQuit, Action onClick)
         {
             _notifyIcon = new TrayIconHost
             {
@@ -35,6 +36,14 @@ namespace EverythingToolbar.Launcher
             };
 
             _notifyIcon.UserPreferenceChanged += OnUserPreferenceChanged;
+            _notifyIcon.LeftClick += (_, _) =>
+            {
+                // The second half of a double click would close what the first one opened.
+                var now = Environment.TickCount64;
+                if (now - _lastClick > 500)
+                    Dispatch(onClick);
+                _lastClick = now;
+            };
         }
 
         public void Show() => _notifyIcon.IsVisible = true;
