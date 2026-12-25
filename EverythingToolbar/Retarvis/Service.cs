@@ -36,6 +36,8 @@ namespace EverythingToolbar.Retarvis
 
         private static async Task ListenAsync()
         {
+            while (System.Windows.Application.Current == null)
+                await Task.Delay(100);
             while (true)
             {
                 try
@@ -78,10 +80,15 @@ namespace EverythingToolbar.Retarvis
                     asked.Write(buffer, 0, n);
                 } while (!pipe.IsMessageComplete && asked.Length < 65536);
 
-                reply = await AnswerAsync(JsonNode.Parse(asked.ToArray()) as JsonObject, limit.Token);
+                // Everything's window messages need the app's own thread, as when somebody types.
+                var said = JsonNode.Parse(asked.ToArray()) as JsonObject;
+                reply = await System.Windows.Application.Current.Dispatcher
+                    .InvokeAsync(() => AnswerAsync(said, limit.Token))
+                    .Task.Unwrap();
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
             {
+                ToolbarLogger.GetLogger("Service").Error(e, "A search for Retarvis failed.");
                 reply = Error("bad request");
             }
             catch (OperationCanceledException)
