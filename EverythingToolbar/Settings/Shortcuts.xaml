@@ -65,7 +65,7 @@
         BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
         BorderThickness="1 1 1 1"
         CornerRadius="8, 8, 8, 8">
-        <controls:SettingItem Title="{x:Static properties:Resources.SettingsOpenSearchWindow}" HelpText="{x:Static properties:Resources.SettingsOpenSearchWindowHelp}">
+        <controls:SettingItem x:Name="OpenSearch" Title="{x:Static properties:Resources.SettingsOpenSearchWindow}" HelpText="{x:Static properties:Resources.SettingsOpenSearchWindowHelp}">
           <controls:SettingItem.SettingContent>
             <ui:TextBox
               Width="150"

@@ -51,6 +51,15 @@ Same "menu opened upwards" (At 439 100 684 418 434 420 $false) $true
 Same "panel elsewhere" (At 439 418 684 703 900 100 $true) $false
 Same "tooltip" (At 439 418 684 440 434 420 $false) $false
 
+# The shortcut
+$k = [EverythingToolbar.Retarvis.Shortcut]; $key = [Windows.Input.Key]; $mod = [Windows.Input.ModifierKeys]
+Same "programmable key alone" $k::Refused($key::F13, $mod::None) $null
+Same "media key alone" $k::Refused($key::LaunchApplication2, $mod::None) $null
+Same "letter alone" $k::Refused($key::A, $mod::Shift) "Shift+A is needed for typing. Add Ctrl, Alt or Win."
+Same "letter with Alt" $k::Refused($key::A, $mod::Alt) $null
+Same "unknown key" ($k::Refused($key::None, $mod::Alt) -like "Windows doesn't recognise*") $true
+Same "shortcut's name" $k::Name($key::Next, $mod::Control -bor $mod::Windows) "Ctrl+Win+Page Down"
+
 # A Steam of two libraries, one on another drive, one that isn't there.
 $steam = Join-Path ([IO.Path]::GetTempPath()) "retarvis-check-steam"; Remove-Item $steam -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$steam\steamapps", "$steam\other\steamapps" | Out-Null

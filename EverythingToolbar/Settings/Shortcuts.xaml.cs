@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using System.Text;
+﻿using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,9 +21,7 @@ namespace EverythingToolbar.Settings
         private const int VkRwin = 0x5C;
 
         private Key Key { get; set; }
-        private Key OriginalKey { get; set; }
         private ModifierKeys Modifiers { get; set; }
-        private ModifierKeys OriginalModifiers { get; set; }
         private ModifierKeys TempMods { get; set; }
 
         private readonly ISettings _settings = Ioc.Default.GetRequiredService<ISettings>();
@@ -69,13 +66,15 @@ namespace EverythingToolbar.Settings
                     {
                         if (TempMods == ModifierKeys.None && key == Key.Escape)
                         {
-                            Key = Key.None;
-                            Modifiers = ModifierKeys.None;
+                            Apply(Key.None, ModifierKeys.None);
                         }
-                        else
+                        else if (key == Key.None)
                         {
-                            Key = key;
-                            Modifiers = TempMods;
+                            OpenSearch.HelpText = Retarvis.Shortcut.Refused(key, TempMods) ?? "";
+                        }
+                        else if (key != Key || TempMods != Modifiers || OpenSearch.HelpText.Length > 0)
+                        {
+                            Apply(key, TempMods);
                         }
                     }
                     break;
@@ -145,7 +144,7 @@ namespace EverythingToolbar.Settings
             {
                 if (shortcutText.Length > 0)
                     shortcutText.Append('+');
-                shortcutText.Append(Key.ToString());
+                shortcutText.Append(Retarvis.Shortcut.KeyName(Key));
             }
 
             if (_shortcutTextBox != null)
@@ -170,9 +169,7 @@ namespace EverythingToolbar.Settings
             Modifiers = (ModifierKeys)_settings.ShortcutModifiers;
             Key = (Key)_settings.ShortcutKey;
 
-            OriginalKey = Key;
-            OriginalModifiers = Modifiers;
-
+            OpenSearch.HelpText = Retarvis.Shortcut.Status();
             UpdateTextBox();
         }
 
@@ -181,28 +178,15 @@ namespace EverythingToolbar.Settings
             _shortcutListener.IsEnabled = true;
             ReleaseKeyboard();
             _startMenuInterceptor.Enable();
-
-            if (Key != OriginalKey || Modifiers != OriginalModifiers)
-            {
-                ApplyShortcut();
-            }
         }
 
-        private void ApplyShortcut()
+        // At once, so that a key that can't be used says so here and the one before stays.
+        private void Apply(Key key, ModifierKeys modifiers)
         {
-            if (Modifiers == ModifierKeys.Windows)
-            {
-                // Windows Explorer reserves many shortcuts with the Windows key. Therefore, we need to update the settings,
-                // kill explorer (and the deskband) and let the initialize routine set the shortcut before explorer has time to do so.
-                _shortcutListener.UpdateSettings(Key, Modifiers);
-                foreach (var exe in Process.GetProcesses())
-                {
-                    if (exe.ProcessName == "explorer")
-                        exe.Kill();
-                }
-            }
-
-            _shortcutListener.TrySetShortcut(Key, Modifiers);
+            var why = _shortcutListener.Change(key, modifiers);
+            Key = (Key)_settings.ShortcutKey;
+            Modifiers = (ModifierKeys)_settings.ShortcutModifiers;
+            OpenSearch.HelpText = why ?? "";
         }
     }
 }
