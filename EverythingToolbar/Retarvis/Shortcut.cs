@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Input;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using EverythingToolbar.Controls;
 
@@ -49,7 +50,11 @@ namespace EverythingToolbar.Retarvis
             if (File.Exists(ToldFile) && File.ReadAllText(ToldFile) == name)
                 return;
             File.WriteAllText(ToldFile, name);
-            FluentMessageBox.CreateError(said + "\n\nYou can pick another in Settings, under Shortcuts.", "Retarvis Search").ShowDialogAsync();
+            // Later: the box holds up whoever opens it, and the window isn't set up yet.
+            _ = Dispatcher.CurrentDispatcher.BeginInvoke(
+                () => FluentMessageBox.CreateError(said + "\n\nYou can pick another in Settings, under Shortcuts.", "Retarvis Search").ShowDialogAsync(),
+                DispatcherPriority.ApplicationIdle
+            );
         }
 
         /// <summary>Uses this key from now on. Otherwise says why not, and the one before stays.</summary>
