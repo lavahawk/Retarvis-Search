@@ -135,9 +135,17 @@ namespace EverythingToolbar.Retarvis
             if (_provider.Filters.Count > 1)
             {
                 (_more, _moreLabel) = Pill("");
-                _more.MouseLeftButtonDown += (_, e) =>
+                // Opened by letting go, not by the press: a list that closes by itself also closes on a button let
+                // go outside it, so it was gone again at the end of the click.
+                var more = _more;
+                more.MouseLeftButtonDown += (_, e) => e.Handled = more.CaptureMouse();
+                more.MouseLeftButtonUp += (_, e) =>
                 {
-                    IsOpen = true;
+                    if (!more.IsMouseCaptured)
+                        return;
+                    var over = more.InputHitTest(e.GetPosition(more)) != null;
+                    more.ReleaseMouseCapture();
+                    IsOpen = over;
                     e.Handled = true;
                 };
                 _popup.PlacementTarget = _more;
