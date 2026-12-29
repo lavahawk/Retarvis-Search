@@ -4,7 +4,9 @@ A fork of [EverythingToolbar](https://github.com/srwi/EverythingToolbar) (MIT) t
 files and Retarvis chats in one window, and can ask Retarvis. It is a program of its own: it runs without Retarvis,
 beside a normal EverythingToolbar, with its own settings (`%APPDATA%\Retarvis Search`).
 
-Shortcut: Alt+Space (Settings > Shortcut).
+Shortcut: Alt+Space. Pick another in Settings > Shortcuts, or in Retarvis's own settings: with Ctrl, Alt or Win, or a
+single function, media or programmable key. If another program has it, search says which (PowerToys can be looked up),
+keeps the setting and opens with Alt+Shift+Space until its next start.
 
 Type `/` for filters: `z:` a drive, `.pdf` a type, `>100mb` a size, `/game`, `/app`, `/folder`, `/today` and more.
 Steam and Epic games come from the libraries those programs list, with the covers Steam already keeps on disk.
@@ -30,6 +32,7 @@ these small edits, the only places an update can conflict:
 | `EverythingToolbar/EverythingToolbar.csproj` | our images and fonts |
 | `EverythingToolbar.Launcher/EverythingToolbar.Launcher.csproj`, `Settings/TaskbarIntegration.xaml` | the program's name |
 | `EverythingToolbar.App/Services/FilterProvider.cs` | `Named` brings back several remembered filters |
+| `Services/GlobalShortcutListener.cs`, `Settings/Shortcuts.xaml` | `Shortcut.cs` decides what a taken key does; a new key is tried at once and Explorer is never closed for one |
 | `Launcher`, `TrayIcon` | a left click on the tray icon opens and closes the window |
 | `Launcher`, `Settings/TaskbarIntegration` | `--search <what>` from Explorer's menu; the switch for "Search with Retarvis" |
 | `ConfigPaths` (also `RETARVIS_SEARCH_DATA`, another settings folder), `ToolbarLogger`, `SearchHistory`, `Launcher`, `TrayIcon`, `Utils`, `AutostartAdapter` | names of settings, log, startup entry |

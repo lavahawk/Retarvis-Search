@@ -16,7 +16,8 @@ namespace EverythingToolbar.Retarvis
     /// The other direction of the link: Retarvis finds and opens things here for the user, over a pipe only this
     /// user's programs can reach.
     /// find {text, limit} -> rows; open {what} -> opens a path from an earlier find, or the app of that name;
-    /// show {text} -> the window with it in the search box, also for "Search with Retarvis" in Explorer.
+    /// show {text} -> the window with it in the search box, also for "Search with Retarvis" in Explorer;
+    /// shortcut {set, vk, mods} -> the key that opens search, changed first when "set" is true.
     /// </summary>
     public static class Service
     {
@@ -121,6 +122,8 @@ namespace EverythingToolbar.Retarvis
                 case "show":
                     RightClick.Open(text);
                     return new JsonObject { ["ok"] = true };
+                case "shortcut":
+                    return Shortcut.Answer(asked!);
                 default:
                     return Error("bad request");
             }

@@ -1,7 +1,5 @@
 using System;
 using System.Windows.Input;
-using EverythingToolbar.Controls;
-using EverythingToolbar.Properties;
 using NHotkey;
 using NHotkey.Wpf;
 using NLog;
@@ -37,31 +35,37 @@ namespace EverythingToolbar.Services
             if (shortcutKey == Key.None && shortcutModifiers == ModifierKeys.None)
                 return;
 
-            TrySetShortcut(shortcutKey, shortcutModifiers);
+            Retarvis.Shortcut.Start(Register);
         }
 
-        public void TrySetShortcut(Key key, ModifierKeys modifiers)
+        /// <summary>Sets the shortcut. Otherwise says why not, and the one before stays.</summary>
+        public string? Change(Key key, ModifierKeys modifiers)
         {
             if (key == Key.None && modifiers == ModifierKeys.None)
             {
                 HotkeyManager.Current.Remove(HotkeyName);
+                Retarvis.Shortcut.Off();
                 UpdateSettings(key, modifiers);
-                return;
+                return null;
             }
 
+            var why = Retarvis.Shortcut.Change(key, modifiers, Register);
+            if (why == null)
+                UpdateSettings(key, modifiers);
+            return why;
+        }
+
+        private bool Register(Key key, ModifierKeys modifiers)
+        {
             try
             {
                 HotkeyManager.Current.AddOrReplace(HotkeyName, key, modifiers, (_, _) => _handler?.Invoke());
-                UpdateSettings(key, modifiers);
+                return true;
             }
             catch (HotkeyAlreadyRegisteredException e)
             {
-                UpdateSettings(Key.None, ModifierKeys.None);
-
-                Logger.Error(e, "Failed to register hotkey {0} with modifiers {1}", key, modifiers);
-                FluentMessageBox
-                    .CreateError(Resources.MessageBoxFailedToRegisterHotkey, Resources.MessageBoxErrorTitle)
-                    .ShowDialogAsync();
+                Logger.Info(e, "Failed to register hotkey {0} with modifiers {1}", key, modifiers);
+                return false;
             }
         }
 
