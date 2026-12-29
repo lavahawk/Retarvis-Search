@@ -78,7 +78,7 @@ namespace EverythingToolbar.Retarvis
             _window.PreviewMouseLeftButtonUp += OnClick;
             _window.Showing += (_, _) => OnShowing();
             _window.Hidden += (_, _) => CloseChat();
-            _window.SourceInitialized += (_, _) => Cloak(true);
+            _window.SourceInitialized += (_, _) => { Cloak(true); NoFrame(); };
             _window.Hiding += (_, _) => Disappear();
             _session.PropertyChanged += OnSessionChanged;
             _settings.PropertyChanged += OnSettingsChanged;
@@ -335,6 +335,20 @@ namespace EverythingToolbar.Retarvis
         {
             var value = on ? 1 : 0;
             _ = DwmSetWindowAttribute(new WindowInteropHelper(_window).Handle, 13, ref value, sizeof(int));
+        }
+
+        // Upstream asks Windows 11 for rounded corners, which come with a line around the window. Ours is larger than
+        // the card, for its shadow, so that line showed as a box around it. Runs after upstream's own handler.
+        private void NoFrame()
+        {
+            if (Environment.OSVersion.Version.Build < 22000)
+                return;
+            var window = new WindowInteropHelper(_window).Handle;
+            var square = 1; // DWMWCP_DONOTROUND
+            var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            var corner = DwmSetWindowAttribute(window, 33, ref square, sizeof(int));
+            var border = DwmSetWindowAttribute(window, 34, ref none, sizeof(int));
+            ToolbarLogger.GetLogger<Shell>().Info($"No window frame: corners 0x{corner:X8}, border 0x{border:X8}");
         }
 
         [DllImport("dwmapi.dll")]
