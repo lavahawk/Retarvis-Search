@@ -57,6 +57,9 @@ The switch is in Settings, under the taskbar page.
 `RetarvisLink.cs` sends JSON over the local pipe `RetarvisIPC`; the other end is `retarvis/search_link.py` in
 Retarvis. Set `RETARVIS_PIPE` to try it against another pipe.
 
+Right-click on a chat hides or deletes it (`search_hide`, `search_delete`), when that Retarvis says it can. Hidden
+chats come back from Retarvis's Conversations window.
+
 `Service.cs` is the other direction: Retarvis (`retarvis/pc_search.py`) finds and opens things over the pipe
 `RetarvisSearch` (`RETARVIS_SEARCH_PIPE`). It opens installed apps and documents, never a program file it only found.
 

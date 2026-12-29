@@ -208,7 +208,47 @@ namespace EverythingToolbar.Retarvis
                 ask.Visibility = RetarvisLink.CanAsk ? Visibility.Visible : Visibility.Collapsed;
             // The menu is about files.
             _list.ContextMenuOpening += (_, e) =>
-                e.Handled |= _session.SelectedResult is { } row && RetarvisClient.IsPseudo(row.FullPathAndFileName);
+            {
+                if (_session.SelectedResult is not { } row || !RetarvisClient.IsPseudo(row.FullPathAndFileName))
+                    return;
+                e.Handled = true;
+                if (RetarvisClient.InfoFor(row) is { Kind: RowKind.Chat } chat)
+                    ChatMenu(chat).IsOpen = true;
+            };
+        }
+
+        /// <summary>Right-click on a chat.</summary>
+        private ContextMenu ChatMenu(RowInfo chat)
+        {
+            MenuItem Item(string name, string icon, Action act)
+            {
+                var item = new MenuItem { Header = name, Icon = icon };
+                item.Click += (_, e) =>
+                {
+                    e.Handled = true; // a click in the menu under Delete is not one on Delete
+                    act();
+                };
+                return item;
+            }
+
+            var menu = new ContextMenu { PlacementTarget = _list };
+            menu.Items.Add(Item("Open in Retarvis", "\uE8A7", () => Finish(RetarvisLink.OpenChatAsync(chat.Id))));
+            if (!RetarvisLink.EditsChats)
+                return menu;
+            menu.Items.Add(Item("Hide", "\uE738", () => Change(RetarvisLink.HideChatAsync(chat.Id), "Not hidden")));
+            var delete = new MenuItem { Header = "Delete", Icon = "\uE74D" };
+            // The second click is the "are you sure": a message box would close the search window.
+            delete.Items.Add(Item("Delete for good", "\uE74D", () => Change(RetarvisLink.DeleteChatAsync(chat.Id), "Not deleted")));
+            menu.Items.Add(delete);
+            return menu;
+        }
+
+        private async void Change(Task<bool> changing, string failed)
+        {
+            if (await changing)
+                _session.Start(); // the list without it
+            else
+                Report(changing, failed);
         }
 
         private void UseRows()
@@ -542,12 +582,12 @@ namespace EverythingToolbar.Retarvis
         }
 
         /// <summary>Says so when Retarvis didn't take it; otherwise Retarvis's own window shows the rest.</summary>
-        public static async void Report(Task<bool> sending)
+        public static async void Report(Task<bool> sending, string title = "Not sent")
         {
             if (await sending)
                 return;
             await FluentMessageBox
-                .CreateError("Retarvis is closed or still answering. Try again in a moment.", "Not sent")
+                .CreateError("Retarvis is closed or still answering. Try again in a moment.", title)
                 .ShowDialogAsync();
         }
 

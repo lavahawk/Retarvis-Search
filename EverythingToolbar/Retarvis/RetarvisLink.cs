@@ -32,6 +32,9 @@ namespace EverythingToolbar.Retarvis
         /// <summary>This Retarvis answers short questions here. An older one would open a chat with each.</summary>
         public static bool Answers { get; private set; }
 
+        /// <summary>This Retarvis can hide and delete chats from here.</summary>
+        public static bool EditsChats { get; private set; }
+
         private static int _orbWaits;
 
         /// <summary>Raised with Retarvis's theme colours, from a background thread.</summary>
@@ -68,7 +71,8 @@ namespace EverythingToolbar.Retarvis
 
                 var info = await RequestAsync(new JsonObject { ["action"] = "search_info", ["exe"] = Environment.ProcessPath }, 1500).ConfigureAwait(false);
                 Ready = info?["theme"] is JsonObject;
-                Answers = Ready && info!["answers"] is JsonValue a && a.TryGetValue(out bool can) && can;
+                Answers = Ready && Yes(info, "answers");
+                EditsChats = Ready && Yes(info, "edit_chats");
                 _checked = DateTime.UtcNow;
                 if (!Ready)
                     return false;
@@ -150,6 +154,13 @@ namespace EverythingToolbar.Retarvis
         public static async Task<bool> OpenChatAsync(string id) =>
             Ok(await RequestAsync(new JsonObject { ["action"] = "search_open", ["id"] = id }, 5000));
 
+        /// <summary>Takes a chat out of the lists. It stays under Hidden in Retarvis's Conversations.</summary>
+        public static async Task<bool> HideChatAsync(string id) =>
+            Ok(await RequestAsync(new JsonObject { ["action"] = "search_hide", ["id"] = id }, 5000));
+
+        public static async Task<bool> DeleteChatAsync(string id) =>
+            Ok(await RequestAsync(new JsonObject { ["action"] = "search_delete", ["id"] = id }, 5000));
+
         /// <summary>Sends text to a chat, or a new one. Starts Retarvis first when it isn't running.</summary>
         public static async Task<bool> SayAsync(string text, string chatId = "")
         {
@@ -203,7 +214,10 @@ namespace EverythingToolbar.Retarvis
             return false;
         }
 
-        private static bool Ok(JsonObject? reply) => reply?["ok"] is JsonValue v && v.TryGetValue(out bool ok) && ok;
+        private static bool Ok(JsonObject? reply) => Yes(reply, "ok");
+
+        private static bool Yes(JsonObject? reply, string key) =>
+            reply?[key] is JsonValue v && v.TryGetValue(out bool yes) && yes;
 
         private static string Str(JsonNode? node, string key) => (string?)node?[key] ?? "";
 
