@@ -49,6 +49,26 @@ function At($l, $t, $r, $b, $x, $y, $sure) { $row.GetMethod("IsMenuAt").Invoke($
 Same "menu at the mouse" (At 439 418 684 703 434 420 $false) $true
 Same "menu opened upwards" (At 439 100 684 418 434 420 $false) $true
 Same "panel elsewhere" (At 439 418 684 703 900 100 $true) $false
+$l = [EverythingToolbar.Retarvis.MenuLines]
+foreach ($t in "Copy", "&Copy`tCtrl+C", "Copy Ctrl+C", "Kopieren") { Same "'$t' is copy" $l::IsCopy($t) $true }
+foreach ($t in "Copy Link", "Copy image", "Paste Ctrl+V", "Copy Link to Highlight") { Same "'$t' isn't" $l::IsCopy($t) $false }
+# Explorer's entries, in a place of their own: with Retarvis's menu, with an older one, switched off
+$place = "Software\RetarvisCheck$PID"; $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($place)
+function Has($p) { $x = $k.OpenSubKey($p); [bool]$x }
+try {
+    $k.CreateSubKey('Directory\Background\shell\RetarvisSearch').Close()
+    $m::Write($k, "C:\s.exe", $true)
+    Same "entry by itself" "$(Has '*\shell\RetarvisSearch') $(Has 'Drive\shell\RetarvisSearch') $(Has 'Directory\Background\shell\RetarvisSearch')" "True True False"
+    $menu = $k.CreateSubKey('*\shell\RetarvisMenu'); $menu.SetValue('RetarvisVersion', '2')
+    $m::Write($k, "C:\s.exe", $true)
+    Same "older menu left alone" "$(Has '*\shell\RetarvisSearch') $(Has '*\shell\RetarvisMenu\shell\00_search')" "True False"
+    $menu.SetValue('RetarvisVersion', '3')
+    $m::Write($k, "C:\s.exe", $true)
+    Same "in Retarvis's menu" "$(Has '*\shell\RetarvisSearch') $(Has '*\shell\RetarvisMenu\shell\00_search')" "False True"
+    Same "its command" $k.OpenSubKey('*\shell\RetarvisMenu\shell\00_search\command').GetValue('') '"C:\s.exe" --search "%1"'
+    $m::Write($k, "C:\s.exe", $false)
+    Same "switched off" "$(Has '*\shell\RetarvisMenu') $(Has '*\shell\RetarvisMenu\shell\00_search') $(Has 'Drive\shell\RetarvisSearch')" "True False False"
+} finally { $k.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($place, $false) }
 Same "tooltip" (At 439 418 684 440 434 420 $false) $false
 
 # The shortcut

@@ -46,10 +46,13 @@ everything back and says which files are in the way. `Retarvis/update.sh --build
 
 ## Search with Retarvis on right-click
 
-`RightClick.cs` writes the entry for files, folders and drives into Explorer's menu each time the app starts.
-`MenuRow.cs` puts the same row under other programs' right-click menus, which can't be added to from outside: Windows
-says when a menu opens, a click on the row closes it, copies the selected text and puts the clipboard back. Programs
-that draw their menus inside their own page (Discord, web apps) have none; Alt+R in Retarvis works there.
+`RightClick.cs` writes the entry for a file, folder or drive into Explorer's menu each time the app starts: as the
+first entry of Retarvis's own menu when that is installed (`context_menu.py` there writes the same), else by itself.
+`MenuRow.cs` puts a "Retarvis" row under other programs' right-click menus while text is selected. Those can't be added
+to from outside: Windows says when a menu opens, `MenuLines.cs` looks whether Copy can be picked in it, and the row
+opens to Search, Ask, Summarize, Explain, Translate and Proofread. A click closes the menu, copies the text and puts
+the clipboard back. Programs that draw their menus inside their own page (Discord, web apps) have none; Alt+R in
+Retarvis works there.
 The switch is in Settings, under the taskbar page.
 
 ## Talking to Retarvis

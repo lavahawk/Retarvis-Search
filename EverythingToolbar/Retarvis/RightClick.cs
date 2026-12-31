@@ -7,23 +7,21 @@ using Microsoft.Win32;
 namespace EverythingToolbar.Retarvis
 {
     /// <summary>
-    /// "Search with Retarvis" on right-click: an entry of Explorer's own menu for files, folders and drives, and
-    /// for selected text a row beside other programs' menus (<see cref="MenuRow"/>), which nobody can add to.
+    /// Search on right-click: in Explorer for a file, folder or drive, as the first entry of Retarvis's own menu when
+    /// that is there, else an entry by itself; and for selected text a row beside other programs' menus
+    /// (<see cref="MenuRow"/>), which nobody can add to.
     /// </summary>
     public static class RightClick
     {
         public const string Name = "Search with Retarvis";
         private const string Key = "RetarvisSearch";
         private const string Classes = @"Software\Classes\";
+        private static readonly string[] Places = [@"*\shell\", @"Directory\shell\", @"Drive\shell\"];
 
-        // What was clicked: %1 the file or folder, %V the folder whose empty space it was.
-        private static readonly (string Place, string What)[] Places =
-        [
-            (@"*\shell\", "%1"),
-            (@"Directory\shell\", "%1"),
-            (@"Drive\shell\", "%1"),
-            (@"Directory\Background\shell\", "%V"),
-        ];
+        // Retarvis's menu (its context_menu.py), from the version that has a place for search on.
+        private const string Menu = "RetarvisMenu";
+        private const string InMenu = Menu + @"\shell\00_search";
+        private const int MenuWithSearch = 3;
 
         private static string OffFile => Path.Combine(ConfigPaths.GetConfigDirectory(), "right-click.off");
 
@@ -52,25 +50,38 @@ namespace EverythingToolbar.Retarvis
                 return;
             try
             {
-                foreach (var (place, what) in Places)
-                {
-                    if (!IsOn)
-                    {
-                        Registry.CurrentUser.DeleteSubKeyTree(Classes + place + Key, false);
-                        continue;
-                    }
-
-                    using var entry = Registry.CurrentUser.CreateSubKey(Classes + place + Key);
-                    entry.SetValue("MUIVerb", Name);
-                    entry.SetValue("Icon", $"\"{Environment.ProcessPath}\"");
-                    entry.SetValue("MultiSelectModel", "Single");
-                    using var command = entry.CreateSubKey("command");
-                    command.SetValue("", $"\"{Environment.ProcessPath}\" --search \"{what}\"");
-                }
+                using var classes = Registry.CurrentUser.CreateSubKey(Classes);
+                Write(classes, Environment.ProcessPath!, IsOn);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 ToolbarLogger.GetLogger("RightClick").Error(e, "Could not write Explorer's menu.");
+            }
+        }
+
+        public static void Write(RegistryKey classes, string exe, bool on)
+        {
+            // An empty place in a folder is nothing to search for; earlier versions had an entry there.
+            classes.DeleteSubKeyTree(@"Directory\Background\shell\" + Key, false);
+            foreach (var place in Places)
+            {
+                bool inMenu;
+                using (var menu = classes.OpenSubKey(place + Menu))
+                    inMenu = int.TryParse(menu?.GetValue("RetarvisVersion") as string, out var version) && version >= MenuWithSearch;
+                if (!on || inMenu)
+                    classes.DeleteSubKeyTree(place + Key, false);
+                if (!on && inMenu)
+                    classes.DeleteSubKeyTree(place + InMenu, false);
+                if (!on)
+                    continue;
+
+                using var entry = classes.CreateSubKey(place + (inMenu ? InMenu : Key));
+                entry.SetValue("MUIVerb", inMenu ? "Search" : Name);
+                if (!inMenu)
+                    entry.SetValue("Icon", $"\"{exe}\"");
+                entry.SetValue("MultiSelectModel", "Single");
+                using var command = entry.CreateSubKey("command");
+                command.SetValue("", $"\"{exe}\" --search \"%1\"");
             }
         }
 

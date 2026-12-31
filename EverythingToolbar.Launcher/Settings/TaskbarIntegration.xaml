@@ -200,7 +200,7 @@
           BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}"
           BorderThickness="1"
           CornerRadius="8">
-          <controls:SettingItem Title="&quot;Search with Retarvis&quot; on right-click" HelpText="In Explorer and beside other programs' menus">
+          <controls:SettingItem Title="Retarvis on right-click" HelpText="Search in Explorer, and a row beside other programs' menus while text is selected">
             <controls:SettingItem.SettingContent>
               <ui:ToggleSwitch IsChecked="{Binding IsOnRightClick, Mode=TwoWay}" />
             </controls:SettingItem.SettingContent>

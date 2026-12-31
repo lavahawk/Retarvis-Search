@@ -16,8 +16,9 @@ using System.Windows.Threading;
 namespace EverythingToolbar.Retarvis
 {
     /// <summary>
-    /// One more row, right under a program's right-click menu: it copies what is selected there and searches for it.
-    /// Windows tells when a menu opens; nothing of the other program is read or changed until the row is clicked.
+    /// One more row, right under a program's right-click menu while text is selected there: pointed at, it opens to
+    /// searching for the text and to what Retarvis can do with it. Windows tells when a menu opens. That something is
+    /// selected shows in the menu itself, where Copy can be picked; the text is only read once a line is clicked.
     /// </summary>
     internal sealed class MenuRow : Window
     {
@@ -33,7 +34,13 @@ namespace EverythingToolbar.Retarvis
         private static readonly EventProc OnEvent = Saw; // kept: Windows calls it for as long as we watch
 
         private readonly DispatcherTimer _menuGone = new() { Interval = TimeSpan.FromMilliseconds(50) };
+        private readonly StackPanel _lines = new();
+        private readonly Border _card;
         private IntPtr _menu;
+        private (int X, int Y, int Width, int Height) _closed;
+        private double _scale = 1;
+        private bool _above;
+        private int _screenTop, _screenBottom;
 
         public static void Watch(bool on)
         {
@@ -87,8 +94,33 @@ namespace EverythingToolbar.Retarvis
                 return;
             }
 
-            Application.Current?.Dispatcher.BeginInvoke(() => (_row ??= new MenuRow()).Beside(window, at, mouse));
+            // Asking a menu for its lines can take a moment, or for ever in a program that hangs: never on this thread,
+            // and one at a time.
+            if (Interlocked.Exchange(ref _asking, 1) == 1)
+                return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    // Firefox has no lines to show until a moment after it was first asked.
+                    var copy = MenuLines.Copy(window);
+                    for (var i = 0; i < 6 && copy == null && IsWindowVisible(window); i++)
+                    {
+                        await Task.Delay(100);
+                        copy = MenuLines.Copy(window);
+                    }
+
+                    if (copy == true)
+                        Application.Current?.Dispatcher.BeginInvoke(() => (_row ??= new MenuRow()).Beside(window, at, mouse));
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _asking, 0);
+                }
+            });
         }
+
+        private static int _asking;
 
         /// <summary>A menu's size, opened where the mouse is: a tooltip or a panel elsewhere is not one.</summary>
         public static bool IsMenuAt(int left, int top, int right, int bottom, int x, int y, bool surely)
@@ -124,40 +156,24 @@ namespace EverythingToolbar.Retarvis
             Look.Dress(this);
             SetResourceReference(FontFamilyProperty, "RetarvisFont");
 
-            var glyph = new TextBlock
-            {
-                Text = "\uE721",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 13,
-                Margin = new Thickness(12, 0, 10, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            glyph.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisAccent");
-            var label = new TextBlock
-            {
-                Text = RightClick.Name,
-                FontSize = 13,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisText");
-            var card = new Border
+            _card = new Border
             {
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Child = new DockPanel { Children = { glyph, label } },
+                Child = _lines,
             };
-            card.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
-            card.SetResourceReference(Border.BorderBrushProperty, "RetarvisLine");
-            card.MouseEnter += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "RetarvisHover");
-            card.MouseLeave += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
-            Content = card;
-
+            _card.SetResourceReference(Border.BackgroundProperty, "RetarvisSurface");
+            _card.SetResourceReference(Border.BorderBrushProperty, "RetarvisLine");
+            Content = _card;
+            _card.MouseEnter += (_, _) => Open();
             // On the press: some menus close with it, and this row with them.
             PreviewMouseLeftButtonDown += (_, e) =>
             {
                 e.Handled = true;
-                Take();
+                if (_lines.Children.OfType<Border>().FirstOrDefault(l => l.IsMouseOver)?.Tag is string action)
+                    Take(action);
+                else
+                    Open();
             };
             _menuGone.Tick += (_, _) =>
             {
@@ -180,6 +196,69 @@ namespace EverythingToolbar.Retarvis
             };
         }
 
+        private const int LineHeight = 32;
+
+        private static readonly (string Action, string Label, string Glyph)[] Actions =
+        [
+            ("search", "Search", "\uE721"),
+            ("ask", "Ask Retarvis", "\uE8F2"),
+            ("summarize", "Summarize", "\uE8FD"),
+            ("explain", "Explain", "\uE897"),
+            ("translate", "Translate", "\uF2B7"),
+            ("proofread", "Proofread", "\uE8FB"),
+        ];
+
+        private void Fill(params (string Action, string Label, string Glyph)[] lines)
+        {
+            _lines.Children.Clear();
+            foreach (var (action, label, glyph) in lines)
+            {
+                var icon = new TextBlock
+                {
+                    Text = glyph,
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 13,
+                    Margin = new Thickness(11, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                icon.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisAccent");
+                var text = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 13,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                text.SetResourceReference(TextBlock.ForegroundProperty, "RetarvisText");
+                var line = new Border
+                {
+                    Height = LineHeight,
+                    Background = Brushes.Transparent,
+                    CornerRadius = new CornerRadius(5),
+                    Tag = action.Length > 0 ? action : null,
+                    Child = new DockPanel { Children = { icon, text } },
+                };
+                line.MouseEnter += (_, _) => line.SetResourceReference(Border.BackgroundProperty, "RetarvisHover");
+                line.MouseLeave += (_, _) => line.Background = Brushes.Transparent;
+                _lines.Children.Add(line);
+            }
+        }
+
+        /// <summary>From one row to all there is to do, away from the menu it is beside.</summary>
+        private void Open()
+        {
+            if (_lines.Children.Count > 1 || _lines.Children is [Border { Tag: string }])
+                return;
+            Fill(Actions);
+            var height = (int)((Actions.Length * LineHeight + 2) * _scale);
+            var (x, y, width, closed) = _closed;
+            if (_above)
+                y = Math.Max(_screenTop, y + closed - height);
+            else if (y + height > _screenBottom)
+                y = _screenBottom - height;
+            SetWindowPos(new WindowInteropHelper(this).Handle, -1, x, y, width, height, 0x10);
+        }
+
         private void Beside(IntPtr menu, Rect32 at, Point32 mouse)
         {
             if (_menu != IntPtr.Zero && _menu != menu && IsWindowVisible(_menu))
@@ -195,6 +274,13 @@ namespace EverythingToolbar.Retarvis
                 (screen.Left, screen.Top, screen.Right, screen.Bottom),
                 scale
             );
+            (_closed, _scale, _above) = ((x, y, width, height), scale, y < at.Top + (at.Bottom - at.Top) / 2);
+            (_screenTop, _screenBottom) = (screen.Top, screen.Bottom);
+            // Without Retarvis on this PC searching is all there is.
+            if (RetarvisLink.CanAsk)
+                Fill(("", "Retarvis", "\uE8F2"));
+            else
+                Fill(("search", RightClick.Name, "\uE721"));
             var me = new WindowInteropHelper(this).EnsureHandle();
             SetWindowPos(me, -1, x, y, width, height, 0x10); // to that screen first, so its scale is right
             Show();
@@ -206,7 +292,7 @@ namespace EverythingToolbar.Retarvis
         /// <summary>See-through edge a menu's window has around it for its shadow: sides, top, bottom.</summary>
         private static (int Side, int Top, int Bottom) Margins(string name, double scale) =>
             name.StartsWith("Chrome_", StringComparison.Ordinal)
-                ? ((int)(16 * scale), (int)(8 * scale), (int)(24 * scale))
+                ? ((int)(24 * scale), (int)(11 * scale), (int)(36 * scale))
                 : (0, 0, 0);
 
         /// <summary>Under the menu and as wide; above it when there is no room below.</summary>
@@ -217,7 +303,7 @@ namespace EverythingToolbar.Retarvis
             double scale
         )
         {
-            var height = (int)(34 * scale);
+            var height = (int)((LineHeight + 2) * scale);
             var gap = (int)(4 * scale);
             var width = Math.Max((int)(190 * scale), menu.Right - menu.Left - 2 * margin.Side);
             var x = Math.Max(screen.Left, Math.Min(menu.Left + margin.Side, screen.Right - width));
@@ -234,7 +320,7 @@ namespace EverythingToolbar.Retarvis
             Hide();
         }
 
-        private async void Take()
+        private async void Take(string action)
         {
             var menu = _menu;
             _menuGone.Stop();
@@ -249,8 +335,11 @@ namespace EverythingToolbar.Retarvis
                 }
 
                 var text = IsWindowVisible(menu) ? "" : await CopyAsync();
-                ToolbarLogger.GetLogger("MenuRow").Info($"Taken: {text.Length} characters, menu closed: {!IsWindowVisible(menu)}.");
-                RightClick.Open(text);
+                ToolbarLogger.GetLogger("MenuRow").Info($"Taken for {action}: {text.Length} characters, menu closed: {!IsWindowVisible(menu)}.");
+                if (action == "search")
+                    RightClick.Open(text);
+                else if (text.Trim().Length > 0)
+                    Shell.Report(RetarvisLink.SendTextAsync(action, text.Trim()));
             }
             catch (Exception e) when (e is ExternalException or IOException or InvalidOperationException)
             {

@@ -176,6 +176,15 @@ namespace EverythingToolbar.Retarvis
             return Ok(await RequestAsync(message, 5000).ConfigureAwait(false));
         }
 
+        /// <summary>Selected text with what to do with it: "ask", "summarize", "explain", "translate", "proofread".</summary>
+        public static async Task<bool> SendTextAsync(string action, string text)
+        {
+            if (!await CheckAsync(force: true).ConfigureAwait(false) && !await StartAsync().ConfigureAwait(false))
+                return false;
+            return await SendAsync(new JsonObject { ["action"] = action, ["text"] = text, ["source"] = "selection" })
+                .ConfigureAwait(false);
+        }
+
         /// <summary>Puts files in Retarvis's message box, for the user to type the question.</summary>
         public static async Task<bool> AttachAsync(params string[] files)
         {
